@@ -4,7 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Automatic Lyrics Synchronizer - Studio</title>
-  <link rel="stylesheet" href="/static/style.css">
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <link rel="alternate icon" type="image/x-icon" href="/favicon.ico">
+  <link rel="stylesheet" href="/static/style.css?v=2.4">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
@@ -166,7 +168,7 @@
         </div>
         <div class="metric-card">
           <div class="metric-value" style="color: #38bdf8;" id="stat-lrclib">0</div>
-          <div class="metric-label">LRCLIB Synced</div>
+          <div class="metric-label">Provider Synced</div>
         </div>
         <div class="metric-card">
           <div class="metric-value" style="color: #fbbf24;" id="stat-plain">0</div>
@@ -188,7 +190,7 @@
         <div id="winners-pills" style="display: flex; gap: 6px; flex-wrap: wrap;"></div>
       </div>
 
-      <div style="display: flex; gap: 14px; align-items: center; flex-wrap: wrap;">
+      <div style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap;">
         <button id="start-sync-btn" class="btn btn-primary" onclick="startSync()">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="5 3 19 12 5 21 5 3"/></svg>
           Start Synchronization
@@ -196,9 +198,13 @@
         <button id="open-editor-btn" class="btn btn-secondary" onclick="window.location.href='/editor'" style="display: none;">
           Open in LRC Studio &rarr;
         </button>
+        <label style="display: inline-flex; align-items: center; gap: 8px; font-size: 0.82rem; color: #e2e8f0; cursor: pointer; user-select: none; background: rgba(56, 189, 248, 0.06); padding: 8px 12px; border-radius: var(--radius-sm); border: 1px solid rgba(56, 189, 248, 0.25);" title="Query LRCLIB, Musixmatch, and NetEase before .lyrics_db/ and upgrade cached LRCs if synced lyrics are found (manual editor saves stay protected).">
+          <input type="checkbox" id="refresh-providers-checkbox" checked onchange="localStorage.setItem('als_refresh_providers', String(this.checked))" style="cursor: pointer; accent-color: #38bdf8;">
+          <span><strong>Check LRCLIB / Musixmatch First</strong> (Upgrade DB)</span>
+        </label>
         <label style="display: inline-flex; align-items: center; gap: 8px; font-size: 0.82rem; color: #cbd5e1; cursor: pointer; user-select: none; background: rgba(255,255,255,0.03); padding: 8px 12px; border-radius: var(--radius-sm); border: 1px solid var(--border-subtle);">
           <input type="checkbox" id="force-asr-checkbox" style="cursor: pointer; accent-color: var(--accent-primary);">
-          <span><strong>Force ASR Multi-Model Evaluation</strong> (Bypass LRCLIB & DB)</span>
+          <span><strong>Force ASR Multi-Model Evaluation</strong> (Bypass Providers & DB)</span>
         </label>
       </div>
 
@@ -248,6 +254,11 @@
     document.addEventListener("DOMContentLoaded", async () => {
       document.getElementById("source-folder-input").value = currentSourceFolder;
       document.getElementById("active-folder-label").innerText = currentSourceFolder;
+      const savedRefresh = localStorage.getItem("als_refresh_providers");
+      const refreshCb = document.getElementById("refresh-providers-checkbox");
+      if (refreshCb && savedRefresh !== null) {
+        refreshCb.checked = savedRefresh === "true";
+      }
       await loadSongs(currentSourceFolder);
       await loadModelCatalog();
       setupSearchAutocomplete();
@@ -445,12 +456,14 @@
       progressFill.style.width = "5%";
 
       const forceAsr = document.getElementById("force-asr-checkbox") ? document.getElementById("force-asr-checkbox").checked : false;
+      const refreshProviders = document.getElementById("refresh-providers-checkbox") ? document.getElementById("refresh-providers-checkbox").checked : false;
       const payload = {
         mode: currentMode,
         folder_path: currentSourceFolder,
         file_path: currentMode === "file" ? document.getElementById("single-file-select").value : null,
         models: activeModels,
-        force_asr: forceAsr
+        force_asr: forceAsr,
+        refresh_from_providers: refreshProviders
       };
 
       try {
@@ -459,8 +472,17 @@
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(payload)
         });
+        if (!res.ok) {
+          let errDetail = `HTTP ${res.status}`;
+          try {
+            const errJson = await res.json();
+            errDetail = errJson.detail || errJson.message || errDetail;
+          } catch (_) {}
+          throw new Error(errDetail);
+        }
         const data = await res.json();
         const taskId = data.task_id;
+        let streamFinished = false;
 
         // Connect to SSE stream
         const eventSource = new EventSource(`/api/sync/stream/${taskId}`);
@@ -508,6 +530,7 @@
           }
 
           if (ev.stage === "FINISHED" || ev.stage === "CLOSED" || ev.stage === "DONE") {
+            streamFinished = true;
             eventSource.close();
             btn.disabled = false;
             openEditorBtn.style.display = "inline-flex";
@@ -515,6 +538,7 @@
             stageBadge.innerText = "COMPLETED";
             loadSongs();
           } else if (ev.stage === "ERROR") {
+            streamFinished = true;
             eventSource.close();
             btn.disabled = false;
             stageBadge.className = "badge badge-download";
@@ -525,10 +549,32 @@
         eventSource.onerror = () => {
           eventSource.close();
           btn.disabled = false;
+          if (!streamFinished) {
+            stageBadge.className = "badge badge-download";
+            stageBadge.innerText = "DISCONNECTED";
+            statusMsg.innerText = "Lost connection to backend SSE stream. Verify the FastAPI server is still running.";
+            const line = document.createElement("div");
+            line.className = "terminal-line";
+            line.innerHTML = `<span class="terminal-tag" style="color: #ef4444;">[ERROR]</span> <span>SSE stream disconnected unexpectedly (server stopped or reloaded).</span>`;
+            terminal.appendChild(line);
+            terminal.scrollTop = terminal.scrollHeight;
+          }
         };
 
       } catch (err) {
-        statusMsg.innerText = `Error launching sync: ${err.message}`;
+        const isOffline = err instanceof TypeError || /failed to fetch/i.test(err.message || "");
+        const hint = isOffline
+          ? "Backend unreachable at http://127.0.0.1:8585 (server stopped or still reloading). Launch run.bat if closed."
+          : err.message;
+        statusMsg.innerText = `Error launching sync: ${hint}`;
+        stageBadge.className = "badge badge-download";
+        stageBadge.innerText = isOffline ? "SERVER OFFLINE" : "FAILED";
+        progressFill.style.width = "0%";
+        const line = document.createElement("div");
+        line.className = "terminal-line";
+        line.innerHTML = `<span class="terminal-tag" style="color: #ef4444;">[ERROR]</span> <span>${hint}</span>`;
+        terminal.appendChild(line);
+        terminal.scrollTop = terminal.scrollHeight;
         btn.disabled = false;
       }
     }

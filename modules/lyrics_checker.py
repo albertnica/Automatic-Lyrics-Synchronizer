@@ -101,8 +101,10 @@ def normalize_chunk_entry(ch, default_audio=None):
         t = ch['timestamp']
         if isinstance(t, (list, tuple)) and len(t) >= 2:
             try:
-                start = float(t[0]); end = float(t[1])
-            except: start = None; end = None
+                start = float(t[0]) if t[0] is not None else None
+                end = float(t[1]) if t[1] is not None else start
+            except Exception:
+                start = None; end = None
     if isinstance(ch, dict) and ('start' in ch or 'end' in ch):
         try:
             if 'start' in ch: start = float(ch['start'])
@@ -306,23 +308,71 @@ def assign_segments_to_lines(segments: List[Dict], lyrics_lines: List[str], non_
     return line_assignments, seg_to_lines
 
 def compute_line_timestamps(line_assignments: Dict[int, List[int]], segments: List[Dict], lyrics_lines: List[str]):
-    """Return dict line_index -> {'start':..., 'end':..., 'n_segments':...}"""
-    line_timestamps = {}
-    for li in range(len(lyrics_lines)):
+    """
+    Compute per-line {'start', 'end', 'n_segments'} using token-level DP alignment.
+
+    Why:
+    Whisper chunked segments frequently span 20-60 seconds containing an entire verse.
+    Collapsing every line in that segment to `segments[si]['start']` glues entire verses
+    onto a single timestamp (e.g. [00:00.00]). Computing timestamps from each line's own
+    matched token span preserves original lyric line breaks and distributes line starts
+    proportionally across each segment while guaranteeing monotonic ordering.
+    """
+    n_lines = len(lyrics_lines)
+    line_timestamps: Dict[int, Dict] = {
+        li: {'start': None, 'end': None, 'n_segments': len(line_assignments.get(li, []))}
+        for li in range(n_lines)
+    }
+
+    # First pass: fine-grained per-line timestamps directly from aligned word tokens.
+    tokens = build_token_list(segments)
+    token_words = [t['text'] for t in tokens]
+    lyric_words: List[str] = []
+    word_line_idx: List[int] = []
+    for li, line in enumerate(lyrics_lines):
+        for w in words_from_text(line):
+            lyric_words.append(w)
+            word_line_idx.append(li)
+
+    line_token_spans: Dict[int, List[int]] = {}
+    if lyric_words and token_words:
+        mapping = align_words(lyric_words, token_words)
+        for widx, t_idx in enumerate(mapping):
+            if t_idx is not None and 0 <= t_idx < len(tokens):
+                line_token_spans.setdefault(word_line_idx[widx], []).append(t_idx)
+
+    last_start = -1.0
+    for li in range(n_lines):
+        t_idxs = line_token_spans.get(li)
+        if t_idxs:
+            starts = [tokens[ti]['start'] for ti in t_idxs]
+            ends = [tokens[ti]['end'] for ti in t_idxs]
+            s_val = min(starts)
+            e_val = max(ends)
+            # Guard against occasional out-of-order fuzzy matches jumping backward
+            if s_val >= last_start:
+                line_timestamps[li] = {
+                    'start': s_val,
+                    'end': max(e_val, s_val),
+                    'n_segments': len(line_assignments.get(li, [])),
+                }
+                last_start = s_val
+                continue
+
+        # Fallback to segment bounds ONLY when a single line owns its segment exclusively;
+        # lines sharing a multi-line segment without direct token matches stay None so
+        # `interpolate_missing_timestamps` spaces them cleanly between matched neighbors.
         seg_idxs = line_assignments.get(li, [])
-        if not seg_idxs:
-            line_timestamps[li] = {'start': None, 'end': None, 'n_segments': 0}
-            continue
-        starts = []
-        ends = []
-        for si in seg_idxs:
-            if 0 <= si < len(segments):
-                starts.append(segments[si]['start'])
-                ends.append(segments[si]['end'])
-        if starts and ends:
-            line_timestamps[li] = {'start': min(starts), 'end': max(ends), 'n_segments': len(seg_idxs)}
-        else:
-            line_timestamps[li] = {'start': None, 'end': None, 'n_segments': 0}
+        if seg_idxs and not line_token_spans:
+            starts = [segments[si]['start'] for si in seg_idxs if 0 <= si < len(segments)]
+            ends = [segments[si]['end'] for si in seg_idxs if 0 <= si < len(segments)]
+            if starts and ends:
+                line_timestamps[li] = {
+                    'start': min(starts),
+                    'end': max(ends),
+                    'n_segments': len(seg_idxs),
+                }
+
     return line_timestamps
 
 def interpolate_missing_timestamps(line_timestamps: Dict[int, Dict], lyrics_lines: List[str]) -> Dict[int, Dict]:

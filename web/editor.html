@@ -4,7 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>LRC Studio & Micro-Editor - Automatic Lyrics Synchronizer</title>
-  <link rel="stylesheet" href="/static/style.css">
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <link rel="alternate icon" type="image/x-icon" href="/favicon.ico">
+  <link rel="stylesheet" href="/static/style.css?v=2.4">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
@@ -44,36 +46,84 @@
     </div>
   </header>
 
-  <main class="container" style="max-width: 1680px; width: 96%;">
-    <div class="studio-grid">
-      <!-- Left Panel: Fast Track Library Sidebar -->
-      <aside class="glass-panel track-sidebar">
-        <div class="section-header" style="margin-bottom: 4px;">
-          <div class="section-title" style="font-size: 0.95rem;">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+  <main class="container" style="max-width: 1760px; width: 97%; padding-top: 20px; padding-bottom: 20px;">
+    <div id="studio-grid" class="studio-grid">
+      <!-- Left Panel: Collapsible Track Library Sidebar -->
+      <aside class="glass-panel track-sidebar" id="track-sidebar">
+        <div class="section-header" style="margin-bottom: 0;">
+          <div class="section-title" style="font-size: 0.92rem;">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
             Track Library
           </div>
-          <span id="track-count-badge" class="badge badge-active">0 Tracks</span>
+          <div class="sidebar-header-right">
+            <span id="track-count-badge" class="badge badge-active">0</span>
+            <button
+              type="button"
+              id="hide-sidebar-btn"
+              class="icon-btn"
+              onclick="toggleSidebar(true)"
+              title="Hide Track Library (Shortcut: B)"
+              aria-label="Hide Track Library"
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/><polyline points="15 9 12 12 15 15"/></svg>
+            </button>
+          </div>
         </div>
 
         <!-- Folder Path & Switcher -->
-        <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 0.74rem; color: var(--text-muted); padding: 6px 10px; background: rgba(255,255,255,0.02); border-radius: var(--radius-sm); border: 1px solid var(--border-subtle);">
-          <span id="editor-folder-label" style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #a5b4fc; font-family: var(--font-mono);">songs</span>
+        <div class="folder-strip">
+          <span id="editor-folder-label" class="folder-strip-path">songs</span>
           <button class="btn btn-secondary" style="padding: 3px 8px; font-size: 0.7rem; flex-shrink: 0;" onclick="browseFolderEditor(event)">
             Change...
           </button>
         </div>
 
         <!-- Search Input -->
-        <div style="margin-top: 2px;">
+        <div>
           <input
             type="text"
             id="track-search-input"
             class="input-field"
-            style="padding: 8px 12px; font-size: 0.82rem;"
-            placeholder="Filter tracks by title/artist..."
-            oninput="filterTracks(this.value)"
+            style="padding: 8px 11px; font-size: 0.81rem;"
+            placeholder="Filter title, artist, source or model..."
+            oninput="applyFiltersAndSort()"
           >
+        </div>
+
+        <!-- Sort Control (Alphabetical / LRC Creation Date) -->
+        <div class="track-sort-bar" role="group" aria-label="Sort tracks">
+          <div class="sort-segment">
+            <button
+              type="button"
+              id="sort-btn-alpha"
+              class="sort-pill active"
+              onclick="setSortMode('alpha')"
+              title="Sort alphabetically by title"
+            >
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h10M3 12h7M3 18h4"/><path d="M17 6v12m0 0-3-3m3 3 3-3"/></svg>
+              A–Z
+            </button>
+            <button
+              type="button"
+              id="sort-btn-created"
+              class="sort-pill"
+              onclick="setSortMode('created')"
+              title="Sort by LRC file creation date"
+            >
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg>
+              Created
+            </button>
+          </div>
+          <button
+            type="button"
+            id="sort-dir-btn"
+            class="sort-dir-btn"
+            onclick="toggleSortDirection()"
+            title="Toggle sort direction (Ascending)"
+            aria-label="Toggle sort direction"
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><polyline points="5 12 12 5 19 12"/></svg>
+          </button>
         </div>
 
         <!-- Scrollable Track List -->
@@ -84,56 +134,88 @@
         </div>
       </aside>
 
-      <!-- Center Panel: Audio Waveform & Playback Deck -->
+      <!-- Center Panel: Audio Waveform & Mastering Deck -->
       <section class="glass-panel waveform-container">
-        <div class="section-header">
-          <div class="section-title">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
+        <div class="section-header" style="margin-bottom: 0;">
+          <div class="section-title" style="font-size: 0.96rem;">
+            <button
+              type="button"
+              id="show-sidebar-btn"
+              class="icon-btn show-library-btn"
+              onclick="toggleSidebar(false)"
+              title="Show Track Library (Shortcut: B)"
+              aria-label="Show Track Library"
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/><polyline points="13 9 16 12 13 15"/></svg>
+              Library
+            </button>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
             Waveform Deck
           </div>
           <span id="editor-status-badge" class="badge badge-active">Standby</span>
         </div>
 
-        <div style="background: rgba(255,255,255,0.02); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); padding: 10px 14px;">
-          <div style="font-size: 0.72rem; color: var(--text-muted); text-transform: uppercase; font-weight: 600;">ACTIVE TRACK</div>
-          <div id="active-track-name" style="font-size: 1.05rem; font-weight: 700; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px;">
-            No track selected
+        <div class="active-track-stage">
+          <div class="active-track-meta">
+            <div id="active-track-artist" class="active-track-eyebrow">ACTIVE TRACK</div>
+            <div id="active-track-name" class="active-track-title">No track selected</div>
+          </div>
+          <div class="active-track-badges">
+            <span id="active-track-source-badge" class="source-badge source-legacy" style="display: none;"></span>
+            <span id="cue-counter-pill" class="cue-counter-pill">0 cues</span>
           </div>
         </div>
 
         <div class="waveform-deck">
-          <div id="waveform" style="margin-bottom: 12px; min-height: 110px;"></div>
-          <div style="display: flex; justify-content: space-between; align-items: center;">
-            <div style="font-family: var(--font-mono); font-size: 0.95rem; color: #38bdf8;">
-              <span id="current-time-display">00:00.00</span> / <span id="duration-time-display">00:00.00</span>
+          <div id="waveform" style="min-height: 140px;"></div>
+          <div class="transport-bar">
+            <div class="timecode-readout">
+              <span id="current-time-display">00:00.00</span>
+              <span class="timecode-total"> / <span id="duration-time-display">00:00.00</span></span>
             </div>
-            <div style="display: flex; gap: 8px;">
-              <button id="play-pause-btn" class="btn btn-primary" onclick="togglePlayPause()" disabled>
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="5 3 19 12 5 21 5 3"/></svg>
-                Play / Pause
+            <div class="transport-controls">
+              <button type="button" id="skip-back-btn" class="transport-ghost-btn" onclick="skipSeconds(-5)" title="Back 5 seconds" disabled>-5s</button>
+              <button type="button" id="play-pause-btn" class="btn btn-primary" style="padding: 7px 14px;" onclick="togglePlayPause()" disabled>
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+                Play
               </button>
+              <button type="button" id="skip-fwd-btn" class="transport-ghost-btn" onclick="skipSeconds(5)" title="Forward 5 seconds" disabled>+5s</button>
+              <button type="button" id="speed-btn" class="transport-ghost-btn" onclick="cyclePlaybackRate()" title="Cycle playback speed" disabled>1.0x</button>
             </div>
           </div>
         </div>
 
-        <!-- Shortcuts Legend -->
-        <div>
-          <div style="font-size: 0.78rem; color: var(--text-muted); font-weight: 600; margin-bottom: 8px;">KEYBOARD SHORTCUTS</div>
+        <!-- Global Offset Mastering Control -->
+        <div class="global-offset-bar">
+          <span class="global-offset-label" title="Shift all lyric timestamps uniformly">Global Shift</span>
+          <div class="global-offset-pills">
+            <button type="button" class="nudge-btn" onclick="shiftAllCues(-0.5)" title="Shift all cues -500ms">-500ms</button>
+            <button type="button" class="nudge-btn" onclick="shiftAllCues(-0.1)" title="Shift all cues -100ms">-100ms</button>
+            <button type="button" class="nudge-btn" onclick="shiftAllCues(0.1)" title="Shift all cues +100ms">+100ms</button>
+            <button type="button" class="nudge-btn" onclick="shiftAllCues(0.5)" title="Shift all cues +500ms">+500ms</button>
+          </div>
+        </div>
+
+        <!-- Anchored Shortcuts Footer -->
+        <div class="shortcuts-footer">
+          <div style="font-size: 0.72rem; color: var(--text-muted); font-weight: 600; letter-spacing: 0.05em; margin-bottom: 8px;">KEYBOARD SHORTCUTS</div>
           <div class="shortcut-deck">
-            <div><kbd>Space</kbd> Play/Pause</div>
-            <div><kbd>W</kbd>/<kbd>S</kbd> or <kbd>&uarr;</kbd>/<kbd>&darr;</kbd> Prev/Next Line</div>
+            <div><kbd>Space</kbd> Play / Pause</div>
+            <div><kbd>B</kbd> Toggle Library</div>
+            <div><kbd>W</kbd>/<kbd>S</kbd> <kbd>&uarr;</kbd>/<kbd>&darr;</kbd> Prev / Next</div>
             <div><kbd>A</kbd>/<kbd>D</kbd> &plusmn;50ms</div>
             <div><kbd>Shift</kbd>+<kbd>A</kbd>/<kbd>D</kbd> &plusmn;200ms</div>
-            <div><kbd>R</kbd> Stamp Current Time</div>
+            <div><kbd>R</kbd> Stamp Time</div>
+            <div><kbd>Ctrl</kbd>+<kbd>S</kbd> Save LRC</div>
           </div>
         </div>
       </section>
 
       <!-- Right Panel: Interactive Lyric Cue Timeline -->
-      <section class="glass-panel card-section" style="display: flex; flex-direction: column;">
-        <div class="section-header">
-          <div class="section-title">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+      <section class="glass-panel cues-panel">
+        <div class="section-header" style="margin-bottom: 12px;">
+          <div class="section-title" style="font-size: 0.96rem;">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
             Interactive Lyric Cues
           </div>
           <button id="save-lrc-btn" class="btn btn-primary" onclick="saveLrc()" disabled>
@@ -157,6 +239,11 @@
     let lyricLines = [];
     let activeLineIndex = -1;
     let allSongs = [];
+    let currentSortMode = localStorage.getItem("als_editor_sort_mode") || "alpha";
+    let currentSortDir = localStorage.getItem("als_editor_sort_dir") || (currentSortMode === "created" ? "desc" : "asc");
+    let isSidebarCollapsed = localStorage.getItem("als_editor_sidebar_collapsed") === "true";
+    const PLAYBACK_RATES = [0.75, 1.0, 1.25];
+    let playbackRateIdx = 1;
     const urlFolder = new URLSearchParams(window.location.search).get("folder");
     let currentSourceFolder = urlFolder || localStorage.getItem("als_source_folder") || "songs";
     if (urlFolder) {
@@ -165,10 +252,31 @@
 
     document.addEventListener("DOMContentLoaded", async () => {
       document.getElementById("editor-folder-label").innerText = currentSourceFolder;
+      applySidebarState();
+      syncSortControlsUI();
       initWaveSurfer();
       await loadSongsList();
       setupKeyboardShortcuts();
     });
+
+    function applySidebarState() {
+      const grid = document.getElementById("studio-grid");
+      if (grid) {
+        grid.classList.toggle("sidebar-collapsed", isSidebarCollapsed);
+      }
+      // Re-measure waveform canvas after CSS grid transition
+      if (wavesurfer) {
+        setTimeout(() => {
+          try { wavesurfer.setOptions({ height: 140 }); } catch (_) {}
+        }, 260);
+      }
+    }
+
+    function toggleSidebar(forceState) {
+      isSidebarCollapsed = typeof forceState === "boolean" ? forceState : !isSidebarCollapsed;
+      localStorage.setItem("als_editor_sidebar_collapsed", String(isSidebarCollapsed));
+      applySidebarState();
+    }
 
     async function browseFolderEditor(event) {
       const btn = event.currentTarget || event.target;
@@ -195,11 +303,11 @@
     function initWaveSurfer() {
       wavesurfer = WaveSurfer.create({
         container: "#waveform",
-        waveColor: "rgba(99, 102, 241, 0.4)",
+        waveColor: "rgba(99, 102, 241, 0.42)",
         progressColor: "#8b5cf6",
         cursorColor: "#38bdf8",
         cursorWidth: 2,
-        height: 110,
+        height: 140,
         barWidth: 3,
         barGap: 3,
         barRadius: 3,
@@ -214,6 +322,10 @@
       wavesurfer.on("ready", () => {
         document.getElementById("duration-time-display").innerText = formatTime(wavesurfer.getDuration());
         document.getElementById("play-pause-btn").disabled = false;
+        document.getElementById("skip-back-btn").disabled = false;
+        document.getElementById("skip-fwd-btn").disabled = false;
+        document.getElementById("speed-btn").disabled = false;
+        wavesurfer.setPlaybackRate(PLAYBACK_RATES[playbackRateIdx]);
         document.getElementById("editor-status-badge").className = "badge badge-ready";
         document.getElementById("editor-status-badge").innerText = "Audio Ready";
       });
@@ -237,17 +349,161 @@
       try {
         const res = await fetch(`/api/songs?folder=${encodeURIComponent(currentSourceFolder)}`);
         allSongs = await res.json();
-        document.getElementById("track-count-badge").innerText = `${allSongs.length} Tracks`;
-        renderTrackList(allSongs);
+        document.getElementById("track-count-badge").innerText = `${allSongs.length}`;
+        const ordered = applyFiltersAndSort();
 
-        // Auto-select and preload the first track with LRC, or first song
-        if (allSongs.length > 0) {
-          const firstWithLrc = allSongs.find(s => s.has_lrc) || allSongs[0];
+        // Auto-select and preload the first track with LRC in the current sort order
+        if (ordered.length > 0) {
+          const firstWithLrc = ordered.find(s => s.has_lrc) || ordered[0];
           selectTrack(firstWithLrc);
         }
       } catch (e) {
         console.error("Failed to load songs", e);
       }
+    }
+
+    function syncSortControlsUI() {
+      const alphaBtn = document.getElementById("sort-btn-alpha");
+      const createdBtn = document.getElementById("sort-btn-created");
+      const dirBtn = document.getElementById("sort-dir-btn");
+      if (alphaBtn) alphaBtn.classList.toggle("active", currentSortMode === "alpha");
+      if (createdBtn) createdBtn.classList.toggle("active", currentSortMode === "created");
+      if (dirBtn) {
+        dirBtn.classList.toggle("desc", currentSortDir === "desc");
+        const dirLabel = currentSortMode === "created"
+          ? (currentSortDir === "desc" ? "Newest first" : "Oldest first")
+          : (currentSortDir === "asc" ? "A → Z" : "Z → A");
+        dirBtn.title = `Sort direction: ${dirLabel} (click to reverse)`;
+      }
+    }
+
+    function setSortMode(mode) {
+      if (currentSortMode === mode) {
+        toggleSortDirection();
+        return;
+      }
+      currentSortMode = mode;
+      currentSortDir = mode === "created" ? "desc" : "asc";
+      localStorage.setItem("als_editor_sort_mode", currentSortMode);
+      localStorage.setItem("als_editor_sort_dir", currentSortDir);
+      syncSortControlsUI();
+      applyFiltersAndSort();
+    }
+
+    function toggleSortDirection() {
+      currentSortDir = currentSortDir === "asc" ? "desc" : "asc";
+      localStorage.setItem("als_editor_sort_dir", currentSortDir);
+      syncSortControlsUI();
+      applyFiltersAndSort();
+    }
+
+    function sortSongs(songs) {
+      const dir = currentSortDir === "asc" ? 1 : -1;
+      return [...songs].sort((a, b) => {
+        const labelA = (a.title || a.filename || "").trim();
+        const labelB = (b.title || b.filename || "").trim();
+        const alphaCmp = labelA.localeCompare(labelB, undefined, { numeric: true, sensitivity: "base" });
+
+        if (currentSortMode === "created") {
+          const hasA = typeof a.lrc_created_at === "number" && Number.isFinite(a.lrc_created_at);
+          const hasB = typeof b.lrc_created_at === "number" && Number.isFinite(b.lrc_created_at);
+          // Always keep tracks without an LRC file at the bottom when sorting by LRC date
+          if (hasA !== hasB) return hasA ? -1 : 1;
+          if (hasA && hasB && a.lrc_created_at !== b.lrc_created_at) {
+            return (a.lrc_created_at - b.lrc_created_at) * dir;
+          }
+          return alphaCmp;
+        }
+        return alphaCmp * dir;
+      });
+    }
+
+    function describeProvenance(song) {
+      if (!song || !song.has_lrc) {
+        return {
+          cls: "source-missing",
+          shortLabel: "MISSING",
+          fullLabel: "No LRC",
+          tooltip: "No synchronized LRC found yet",
+          searchText: "missing no lrc",
+        };
+      }
+      const src = (song.lrc_source || "").toLowerCase();
+      const rawModel = song.lrc_model || "";
+      const shortModel = rawModel ? rawModel.split("/").pop() : "";
+      const scoreSuffix = typeof song.lrc_score === "number" ? ` · Score ${song.lrc_score}` : "";
+
+      if (src === "lrclib_synced") {
+        return { cls: "source-lrclib", shortLabel: "LRCLIB", fullLabel: "LRCLIB", tooltip: "Synced lyrics retrieved from LRCLIB", searchText: "lrclib lrcget provider" };
+      }
+      if (src === "musixmatch_synced") {
+        return { cls: "source-musixmatch", shortLabel: "MXM", fullLabel: "Musixmatch", tooltip: "Synced lyrics retrieved from Musixmatch", searchText: "musixmatch mxm provider" };
+      }
+      if (src === "netease_synced") {
+        return { cls: "source-netease", shortLabel: "NETEASE", fullLabel: "NetEase", tooltip: "Synced lyrics retrieved from NetEase", searchText: "netease provider" };
+      }
+      if (src === "manual") {
+        return { cls: "source-manual", shortLabel: "MANUAL", fullLabel: "Manual Edit", tooltip: "Manually edited or locally provided LRC (protected)", searchText: "manual edited" };
+      }
+      if (src === "asr") {
+        const compactModel = shortModel
+          .replace(/^whisper-/i, "")
+          .replace(/^qwen3-asr-/i, "qwen-");
+        return {
+          cls: "source-asr",
+          shortLabel: compactModel ? `ASR·${compactModel}` : "ASR",
+          fullLabel: shortModel ? `ASR · ${shortModel}` : "ASR Inference",
+          tooltip: `Generated via ASR inference${rawModel ? ` (${rawModel})` : ""}${scoreSuffix}`,
+          searchText: `asr inference whisper ${rawModel.toLowerCase()} ${shortModel.toLowerCase()}`,
+        };
+      }
+      return {
+        cls: "source-legacy",
+        shortLabel: "DB",
+        fullLabel: "Legacy DB",
+        tooltip: "Restored from .lyrics_db (source not previously recorded)",
+        searchText: "legacy db unknown",
+      };
+    }
+
+    function updateActiveSourceBadge(song) {
+      const badge = document.getElementById("active-track-source-badge");
+      if (!badge) return;
+      if (!song) {
+        badge.style.display = "none";
+        return;
+      }
+      const p = describeProvenance(song);
+      badge.className = `source-badge ${p.cls}`;
+      badge.innerText = p.fullLabel;
+      badge.title = p.tooltip;
+      badge.style.display = "inline-flex";
+    }
+
+    function applyFiltersAndSort() {
+      const input = document.getElementById("track-search-input");
+      const q = (input ? input.value : "").toLowerCase().trim();
+      const filtered = q
+        ? allSongs.filter(s => {
+            const name = (s.title || s.filename || "").toLowerCase();
+            const artist = (s.artist || "").toLowerCase();
+            const prov = describeProvenance(s).searchText;
+            return name.includes(q) || artist.includes(q) || prov.includes(q);
+          })
+        : allSongs;
+      const ordered = sortSongs(filtered);
+      renderTrackList(ordered);
+      return ordered;
+    }
+
+    function formatShortDate(unixSeconds) {
+      if (typeof unixSeconds !== "number" || !Number.isFinite(unixSeconds)) return "";
+      const d = new Date(unixSeconds * 1000);
+      const mon = d.toLocaleString("en-US", { month: "short" });
+      const day = String(d.getDate()).padStart(2, "0");
+      const hh = String(d.getHours()).padStart(2, "0");
+      const mm = String(d.getMinutes()).padStart(2, "0");
+      return `${mon} ${day} ${hh}:${mm}`;
     }
 
     function renderTrackList(songs) {
@@ -258,22 +514,31 @@
         return;
       }
 
+      const showDate = currentSortMode === "created";
       songs.forEach(s => {
         const base = s.filename.replace(/\.[^/.]+$/, "");
         const item = document.createElement("div");
         item.className = `track-item ${base === currentTrackBase ? 'active' : ''}`;
         item.id = `track-item-${escapeId(base)}`;
         item.onclick = () => selectTrack(s);
+        const dateLabel = showDate && s.lrc_created_at ? formatShortDate(s.lrc_created_at) : "";
+        const prov = describeProvenance(s);
 
         item.innerHTML = `
           <div class="track-item-header">
             <div class="track-title" title="${escapeHtml(s.title || base)}">${escapeHtml(s.title || base)}</div>
-            <span class="badge ${s.has_lrc ? 'badge-ready' : 'badge-download'}" style="flex-shrink: 0; font-size: 0.68rem;">
-              ${s.has_lrc ? '✓ LRC Ready' : '✗ Missing'}
-            </span>
+            <span class="source-chip ${prov.cls}" title="${escapeHtml(prov.tooltip)}">${escapeHtml(prov.shortLabel)}</span>
+            <span
+              class="status-dot ${s.has_lrc ? 'ready' : 'missing'}"
+              title="${s.has_lrc ? 'LRC Ready' : 'LRC Missing'}"
+              aria-label="${s.has_lrc ? 'LRC Ready' : 'LRC Missing'}"
+            ></span>
           </div>
-          <div class="track-artist">
-            ${escapeHtml(s.artist || "Unknown Artist")} ${s.duration ? '· ' + formatTime(s.duration) : ''}
+          <div class="track-meta-row">
+            <div class="track-artist">
+              ${escapeHtml(s.artist || "Unknown Artist")} ${s.duration ? '· ' + formatTime(s.duration) : ''}
+            </div>
+            ${dateLabel ? `<span class="track-date" title="LRC created: ${new Date(s.lrc_created_at * 1000).toLocaleString()}">${dateLabel}</span>` : ''}
           </div>
         `;
         list.appendChild(item);
@@ -281,13 +546,7 @@
     }
 
     function filterTracks(query) {
-      const q = (query || "").toLowerCase().trim();
-      const filtered = allSongs.filter(s => {
-        const name = (s.title || s.filename || "").toLowerCase();
-        const artist = (s.artist || "").toLowerCase();
-        return name.includes(q) || artist.includes(q);
-      });
-      renderTrackList(filtered);
+      applyFiltersAndSort();
     }
 
     async function selectTrack(song) {
@@ -299,9 +558,12 @@
       const activeEl = document.getElementById(`track-item-${escapeId(base)}`);
       if (activeEl) activeEl.classList.add("active");
 
-      document.getElementById("active-track-name").innerText = `${song.artist || "Unknown"} - ${song.title || base}`;
+      document.getElementById("active-track-artist").innerText = song.artist || "Unknown Artist";
+      document.getElementById("active-track-name").innerText = song.title || base;
+      updateActiveSourceBadge(song);
       document.getElementById("editor-status-badge").className = "badge badge-download";
       document.getElementById("editor-status-badge").innerText = "Loading Audio...";
+      activeLineIndex = -1;
 
       // Load Audio into Wavesurfer
       wavesurfer.load(`/api/songs/stream/${encodeURIComponent(song.filename)}?folder=${encodeURIComponent(currentSourceFolder)}`);
@@ -318,9 +580,22 @@
       }
     }
 
+    function updateCueCounter() {
+      const counter = document.getElementById("cue-counter-pill");
+      if (!counter) return;
+      if (lyricLines.length === 0) {
+        counter.innerText = "0 cues";
+      } else if (activeLineIndex >= 0) {
+        counter.innerText = `${activeLineIndex + 1} / ${lyricLines.length} cues`;
+      } else {
+        counter.innerText = `${lyricLines.length} cues`;
+      }
+    }
+
     function renderCues() {
       const container = document.getElementById("cues-container");
       container.innerHTML = "";
+      updateCueCounter();
 
       if (lyricLines.length === 0) {
         container.innerHTML = `
@@ -332,9 +607,10 @@
       }
 
       lyricLines.forEach((line, idx) => {
+        const isEmpty = !(line.text || "").trim();
         const card = document.createElement("div");
         card.id = `cue-${idx}`;
-        card.className = `cue-card ${idx === activeLineIndex ? 'active' : ''}`;
+        card.className = `cue-card ${idx === activeLineIndex ? 'active' : ''} ${isEmpty ? 'is-empty' : ''}`;
         card.onclick = (e) => {
           if (!e.target.closest("button") && !e.target.closest("input")) {
             selectCue(idx, true);
@@ -347,8 +623,9 @@
             type="text"
             class="cue-text"
             value="${escapeHtml(line.text)}"
+            placeholder="Instrumental pause..."
             title="${escapeHtml(line.text)}"
-            oninput="this.title = this.value"
+            oninput="this.title = this.value; this.closest('.cue-card').classList.toggle('is-empty', !this.value.trim())"
             onchange="updateLineText(${idx}, this.value)"
           >
           <div class="cue-controls">
@@ -364,6 +641,7 @@
 
     function selectCue(idx, seekAudio = false) {
       activeLineIndex = idx;
+      updateCueCounter();
       document.querySelectorAll(".cue-card").forEach((c, i) => {
         c.classList.toggle("active", i === idx);
       });
@@ -392,6 +670,7 @@
 
       if (foundIdx !== -1 && foundIdx !== activeLineIndex) {
         activeLineIndex = foundIdx;
+        updateCueCounter();
         document.querySelectorAll(".cue-card").forEach((c, i) => {
           c.classList.toggle("active", i === foundIdx);
         });
@@ -400,6 +679,31 @@
         if (activeCard) {
           activeCard.scrollIntoView({ behavior: "smooth", block: "center" });
         }
+      }
+    }
+
+    function shiftAllCues(deltaSeconds) {
+      if (lyricLines.length === 0) return;
+      lyricLines.forEach((line, idx) => {
+        line.time = Math.max(0, Math.round((line.time + deltaSeconds) * 100) / 100);
+        const tagEl = document.getElementById(`tag-${idx}`);
+        if (tagEl) tagEl.innerText = formatLrcTag(line.time);
+      });
+    }
+
+    function skipSeconds(delta) {
+      if (!wavesurfer) return;
+      const dur = wavesurfer.getDuration() || 0;
+      const target = Math.max(0, Math.min(dur, wavesurfer.getCurrentTime() + delta));
+      wavesurfer.setTime(target);
+    }
+
+    function cyclePlaybackRate() {
+      playbackRateIdx = (playbackRateIdx + 1) % PLAYBACK_RATES.length;
+      const rate = PLAYBACK_RATES[playbackRateIdx];
+      document.getElementById("speed-btn").innerText = `${rate.toFixed(rate % 1 === 0 ? 1 : 2)}x`;
+      if (wavesurfer) {
+        wavesurfer.setPlaybackRate(rate);
       }
     }
 
@@ -452,10 +756,19 @@
           const badge = document.getElementById("editor-status-badge");
           badge.className = "badge badge-ready";
           badge.innerText = "Saved to .lyrics_db";
-          // Also update track in local array
+          // Also update track in local array and preserve active filter/sort
           const song = allSongs.find(s => s.filename.replace(/\.[^/.]+$/, "") === currentTrackBase);
-          if (song) song.has_lrc = true;
-          renderTrackList(allSongs);
+          if (song) {
+            song.has_lrc = true;
+            song.lrc_source = "manual";
+            song.lrc_model = null;
+            song.lrc_score = null;
+            if (!song.lrc_created_at) {
+              song.lrc_created_at = Date.now() / 1000;
+            }
+            updateActiveSourceBadge(song);
+          }
+          applyFiltersAndSort();
 
           setTimeout(() => {
             badge.innerText = "Audio Ready";
@@ -470,6 +783,13 @@
 
     function setupKeyboardShortcuts() {
       window.addEventListener("keydown", (e) => {
+        // Allow Ctrl+S even while editing a lyric line input
+        if ((e.ctrlKey || e.metaKey) && e.code === "KeyS") {
+          e.preventDefault();
+          saveLrc();
+          return;
+        }
+
         // Ignore hotkeys when typing inside an input text element
         if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") {
           return;
@@ -478,6 +798,9 @@
         if (e.code === "Space") {
           e.preventDefault();
           togglePlayPause();
+        } else if (e.code === "KeyB") {
+          e.preventDefault();
+          toggleSidebar();
         } else if (e.code === "KeyW" || e.code === "ArrowUp") {
           e.preventDefault();
           if (activeLineIndex > 0) {

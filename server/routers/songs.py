@@ -17,7 +17,7 @@ from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import FileResponse
 
 from config import SONGS_FOLDER, LYRICS_FOLDER, LYRICS_DB_FOLDER
-from modules import utils as mutils
+from modules import db_manager, utils as mutils
 from server.schemas import SongItem
 
 logger = logging.getLogger(__name__)
@@ -98,38 +98,71 @@ async def list_songs(folder: Optional[str] = Query(None, description="Custom fol
     items: List[SongItem] = []
     valid_exts = {".flac", ".mp3", ".wav", ".ogg", ".m4a"}
 
+    # Pre-scan canonical DB and provenance registry once for O(1) lookups per track
+    db_lrc_files: List[str] = []
+    if os.path.isdir(LYRICS_DB_FOLDER):
+        db_lrc_files = [f for f in os.listdir(LYRICS_DB_FOLDER) if f.lower().endswith(".lrc")]
+    db_sources_map = db_manager.load_all_db_metadata()
+
     for filename in sorted(os.listdir(target_folder)):
         ext = os.path.splitext(filename)[1].lower()
         if ext in valid_exts:
             full_path = os.path.join(target_folder, filename)
             base = os.path.splitext(filename)[0]
 
-            # Check if synced LRC exists in custom folder, lyrics/ or .lyrics_db/
-            has_lrc = False
+            # Metadata extraction
+            info = mutils.extract_audio_info(full_path)
+            meta_title = info.get("title") or base
+            meta_artist = info.get("artist")
+
+            # Resolve associated LRC path in priority order: custom folder -> lyrics/ -> .lyrics_db/
+            lrc_path: Optional[str] = None
+            matched_db_key: Optional[str] = None
+            if meta_artist and meta_title:
+                canonical_key = f"{mutils.sanitize_filename(f'{meta_title} - {meta_artist}')}.lrc".lower()
+                if canonical_key in db_sources_map:
+                    matched_db_key = canonical_key
+
             folder_lrc = os.path.join(target_folder, f"{base}.lrc")
             lrc_candidate = os.path.join(LYRICS_FOLDER, f"{base}.lrc")
             if os.path.isfile(folder_lrc):
-                has_lrc = True
+                lrc_path = folder_lrc
             elif os.path.isfile(lrc_candidate):
-                has_lrc = True
-            elif os.path.isdir(LYRICS_DB_FOLDER):
-                for db_file in os.listdir(LYRICS_DB_FOLDER):
-                    if db_file.lower().endswith(".lrc") and base.lower() in db_file.lower():
-                        has_lrc = True
+                lrc_path = lrc_candidate
+            elif db_lrc_files:
+                base_lower = base.lower()
+                for db_file in db_lrc_files:
+                    if base_lower in db_file.lower():
+                        lrc_path = os.path.join(LYRICS_DB_FOLDER, db_file)
+                        if matched_db_key is None:
+                            matched_db_key = db_file.lower()
                         break
 
-            # Metadata extraction
-            info = mutils.extract_audio_info(full_path)
+            has_lrc = lrc_path is not None
+            lrc_created_at: Optional[float] = None
+            if lrc_path is not None:
+                try:
+                    st = os.stat(lrc_path)
+                    # Prefer true filesystem birth time (Windows NTFS / macOS) with ctime fallback
+                    lrc_created_at = float(getattr(st, "st_birthtime", st.st_ctime))
+                except OSError:
+                    lrc_created_at = None
+
+            prov = db_sources_map.get(matched_db_key, {}) if (has_lrc and matched_db_key) else {}
 
             items.append(
                 SongItem(
                     filename=filename,
                     path=full_path,
-                    title=info.get("title") or base,
-                    artist=info.get("artist"),
+                    title=meta_title,
+                    artist=meta_artist,
                     album=info.get("album"),
                     duration=info.get("duration"),
                     has_lrc=has_lrc,
+                    lrc_created_at=lrc_created_at,
+                    lrc_source=prov.get("source"),
+                    lrc_model=prov.get("model"),
+                    lrc_score=prov.get("score"),
                 )
             )
 

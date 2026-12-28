@@ -11,9 +11,10 @@ Responsibilities:
  - never write directly into lyrics/ from this module (run_folder only).
 """
 
+import inspect
 import os
 import re
-from typing import Optional, List, Dict
+from typing import Any, Optional, List, Dict
 from modules import utils as mutils
 from config import CREDENTIALS_PATH
 from lyricsgenius import Genius
@@ -82,14 +83,38 @@ def _contains_remix_token(s: str) -> bool:
 
 def _strip_remix_tokens(s: str) -> str:
     """
-    Remove remix/version tokens and common separators from a title string.
+    Remove trailing remix clauses (e.g. '- Afinity Remix'), parentheticals,
+    remix/version tokens, and common separators from a title string.
     """
-    s1 = re.sub(r'[\(\[\{].*?[\)\]\}]', ' ', s)
-    pattern = r'\b(' + '|'.join(re.escape(t) for t in REMIX_TOKENS) + r')\b'
-    s1 = re.sub(pattern, ' ', s1, flags=re.I)
+    # Strip trailing '- <Remixer> Remix/Mix/Edit/VIP/...' clause before token stripping
+    pattern_words = '|'.join(re.escape(t) for t in REMIX_TOKENS)
+    s1 = re.sub(
+        r'\s*[-–—]\s*[^-–—]*\b(?:' + pattern_words + r')\b.*$',
+        ' ',
+        s or '',
+        flags=re.I,
+    )
+    s1 = re.sub(r'[\(\[\{].*?[\)\]\}]', ' ', s1)
+    s1 = re.sub(r'\b(' + pattern_words + r')\b', ' ', s1, flags=re.I)
     s1 = re.sub(r'[-_/]+', ' ', s1)
     s1 = re.sub(r'\s+', ' ', s1).strip()
     return s1
+
+
+def _extract_song_artist(song: Any) -> Optional[str]:
+    """
+    Extract primary artist name from a lyricsgenius Song object across versions
+    (in lyricsgenius >= 3.19, song.primary_artist is a dict while song.artist is a str).
+    """
+    if song is None:
+        return None
+    artist_attr = getattr(song, "artist", None)
+    if isinstance(artist_attr, str) and artist_attr.strip():
+        return artist_attr.strip()
+    pa = getattr(song, "primary_artist", None)
+    if isinstance(pa, dict):
+        return pa.get("name")
+    return getattr(pa, "name", None)
 
 def _compute_similarity(a: str, b: str) -> float:
     """
@@ -104,18 +129,29 @@ def _compute_similarity(a: str, b: str) -> float:
 
 def get_genius_client(token: str) -> Optional['Genius']:
     """
-    Initialize and return a Genius client using the provided token.
+    Initialize and return a Genius client compatible with lyricsgenius 3.x and older releases.
     """
     if Genius is None:
         mutils.dbg("lyrics_retrieving: lyricsgenius not installed")
         return None
     try:
-        g = Genius(token, timeout=15, retries=3, remove_section_headers=True, verbose=False)
+        kwargs: Dict[str, Any] = {
+            "timeout": 15,
+            "retries": 3,
+            "remove_section_headers": True,
+            "skip_non_songs": True,
+        }
+        # Older lyricsgenius versions accepted `verbose`; 3.19+ removed it.
+        init_params = inspect.signature(Genius.__init__).parameters
+        if "verbose" in init_params:
+            kwargs["verbose"] = False
+        g = Genius(token, **kwargs)
         g.skip_non_songs = True
-        g.verbose = False
+        if hasattr(g, "verbose"):
+            g.verbose = False
         return g
     except Exception as e:
-        mutils.dbg(f"lyrics_retrieving: Genius init error: {e}")
+        mutils.warn(f"lyrics_retrieving: Genius init error: {e}")
         return None
 
 def _artist_tokens(artist: Optional[str]) -> List[str]:
@@ -189,32 +225,53 @@ def fetch_lyrics_by_meta(artist: str, title: str, genius: 'Genius', run_folder: 
     if title != original_title:
         mutils.info(f"  -> Title cleaned for search: '{original_title}' -> '{title}'")
 
-    mutils.info(f"  -> Trying search_song(title='{title}', artist='{artist}')")
-    try:
-        song = genius.search_song(title, artist)
-        if song and getattr(song, "lyrics", None):
-            returned_artist = getattr(getattr(song, "primary_artist", None), "name", None)
-            if _artist_matches(artist, returned_artist):
-                mutils.info("  -> Lyrics obtained via direct search_song (artist match)")
-                return song.lyrics
-            mutils.dbg("  -> direct search_song artist mismatch; will scan candidates")
-    except Exception as e:
-        mutils.dbg(f"  -> search_song direct raised: {e}")
+    artist_parts = _artist_tokens(artist)
+    primary_artist = artist_parts[0] if artist_parts else artist
+    core_title = _strip_remix_tokens(title) or title
 
-    # Now search candidates
-    q = f"{title} {artist}"
+    # Build direct search pairs: exact/cleaned first, then primary artist & non-remix base title
+    direct_pairs: List[tuple] = []
+    for pair in [
+        (title, artist),
+        (title, primary_artist),
+        (core_title, primary_artist),
+    ]:
+        if pair[0] and pair[1] and pair not in direct_pairs:
+            direct_pairs.append(pair)
+
+    for q_title, q_artist in direct_pairs:
+        mutils.info(f"  -> Trying search_song(title='{q_title}', artist='{q_artist}')")
+        try:
+            song = genius.search_song(q_title, q_artist)
+            if song and getattr(song, "lyrics", None):
+                returned_artist = _extract_song_artist(song)
+                if _artist_matches(artist, returned_artist):
+                    mutils.info("  -> Lyrics obtained via direct search_song (artist match)")
+                    return song.lyrics
+                mutils.dbg(f"  -> direct search_song artist mismatch ({returned_artist!r}); continuing")
+        except Exception as e:
+            mutils.dbg(f"  -> search_song direct raised: {e}")
+
+    # Now search candidates using core title + primary artist for broad recall on remixes/collabs
+    q = f"{core_title} {primary_artist}"
     mutils.dbg(f"  -> search_songs(query='{q}') asking for {SEARCH_CANDIDATES} hits")
     try:
         results = genius.search_songs(q, per_page=SEARCH_CANDIDATES)
         hits = results.get("hits", []) if isinstance(results, dict) else []
+        if not hits and q != f"{title} {artist}":
+            results = genius.search_songs(f"{title} {artist}", per_page=SEARCH_CANDIDATES)
+            hits = results.get("hits", []) if isinstance(results, dict) else []
         if not hits:
             raise RuntimeError("No search hits")
 
-        ranked = _rank_candidates(hits, title, artist)
+        ranked = _rank_candidates(hits, core_title, artist)
 
         # Strict rule: require exact (normalized) core title match among candidates first.
-        norm_req_core = _normalize_for_compare(_strip_remix_tokens(_remove_parentheticals(title)))
+        norm_req_core = _normalize_for_compare(core_title)
         exact_title_candidates = [r for r in ranked if r.get("core_title_norm") == norm_req_core]
+        if not exact_title_candidates:
+            # Allow very close title similarity (>= 0.90) for minor punctuation/apostrophe differences
+            exact_title_candidates = [r for r in ranked if r.get("title_sim", 0.0) >= 0.90]
         if not exact_title_candidates:
             raise RuntimeError("No candidate with exact title match found")
 
@@ -233,7 +290,6 @@ def fetch_lyrics_by_meta(artist: str, title: str, genius: 'Genius', run_folder: 
 
             # Skip remix if core title mismatch to save attempts
             if cand.get('is_remix'):
-                norm_req_core = _normalize_for_compare(_strip_remix_tokens(_remove_parentheticals(title)))
                 if cand.get('core_title_norm') != norm_req_core and cand.get('title_sim', 0.0) < 0.90:
                     mutils.dbg(f"  -> skipping remix candidate (core mismatch): {cand_title} - {cand_artist}")
                     continue
@@ -243,7 +299,7 @@ def fetch_lyrics_by_meta(artist: str, title: str, genius: 'Genius', run_folder: 
                 mutils.dbg(f"  -> Trying search_song for candidate: '{cand_title}' - '{cand_artist}'")
                 cand_song = genius.search_song(cand_title, cand_artist)
                 if cand_song and getattr(cand_song, "lyrics", None):
-                    returned_artist = getattr(getattr(cand_song, "primary_artist", None), "name", None)
+                    returned_artist = _extract_song_artist(cand_song)
                     if _artist_matches(artist, returned_artist):
                         mutils.info("  -> Lyrics obtained using search_song on candidate")
                         return cand_song.lyrics

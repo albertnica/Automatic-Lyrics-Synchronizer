@@ -1,7 +1,9 @@
 mutagen
 lyricsgenius
+syncedlyrics
 requests
-transformers
+transformers==4.57.6
+accelerate==1.12.0
 regex
 sentencepiece
 typing-extensions
@@ -9,5 +11,15 @@ hf_xet
 fastapi
 uvicorn
 pydantic
-qwen-asr
+# Qwen3-ASR runtime dependencies (replaces qwen-asr==0.0.6's stale nagisa==0.2.11 pin
+# that forces a DyNet C++/CMake build on Python 3.15 Windows; nagisa>=0.3.2 ships native
+# wheels and drops DyNet for inference). Install qwen-asr itself via:
+#   pip install --no-deps qwen-asr==0.0.6   (handled automatically by setup.bat)
+nagisa>=0.3.2
+soynlp==0.0.493
+qwen-omni-utils
+librosa
+soundfile
+sox
+pytz
 # torch -> best to install through their webpage

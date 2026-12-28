@@ -39,6 +39,7 @@ from modules import (
     lrc_writer,
     decision_logic,
     lrclib_client,
+    external_providers,
 )
 from modules.logs_manager import init_anchors_log, append_anchor_entry, make_run_folder
 from config import (
@@ -46,6 +47,8 @@ from config import (
     TRANSCRIBE_MODELS,
     FALLBACK_TO_TRANSCRIPTION_ON_MISSING_LYRICS,
     SONGS_FOLDER,
+    EXTERNAL_SYNCED_PROVIDERS,
+    UPGRADE_UNTAGGED_DB_FROM_PROVIDERS,
 )
 
 logger = logging.getLogger(__name__)
@@ -64,6 +67,7 @@ class LyricsSyncService:
         fallback_transcription: bool = FALLBACK_TO_TRANSCRIPTION_ON_MISSING_LYRICS,
         source_folder: Optional[str] = None,
         force_asr: bool = False,
+        refresh_from_providers: bool = UPGRADE_UNTAGGED_DB_FROM_PROVIDERS,
     ) -> None:
         """
         Initialize the synchronization service.
@@ -74,12 +78,18 @@ class LyricsSyncService:
             fallback_transcription: Whether to proceed with raw transcription if lyrics fail.
             source_folder: Optional source directory containing audio tracks. Defaults to SONGS_FOLDER.
             force_asr: Whether to bypass LRCLIB/DB and force multi-model ASR transcription.
+            refresh_from_providers: When True, query LRCLIB / Musixmatch / NetEase before .lyrics_db/
+                and upgrade non-manual DB entries whenever synced lyrics are found.
         """
         self.models = models if models else TRANSCRIBE_MODELS[:]
         self.progress_callback = progress_callback
         self.fallback_transcription = fallback_transcription
         self.source_folder = source_folder if (source_folder and os.path.isdir(source_folder)) else SONGS_FOLDER
         self.force_asr = force_asr
+        self.refresh_from_providers = refresh_from_providers
+        self.external_resolver = external_providers.ExternalLyricsResolver(
+            providers=EXTERNAL_SYNCED_PROVIDERS
+        )
         self.stats = {
             "total": 0,
             "processed": 0,
@@ -110,41 +120,6 @@ class LyricsSyncService:
             except Exception as e:
                 logger.debug("Progress callback failed: %s", e)
 
-    def process_tracks(self, audio_paths: Optional[List[str]] = None) -> Dict[str, Any]:
-        """
-        Execute the synchronization pipeline on the provided audio files or default folder.
-
-        Why:
-        Unified entry point capable of processing either an individual track or a batch,
-        dispatching status updates for the Web Studio SSE endpoint.
-
-        Args:
-            audio_paths: Optional list of audio file paths. If None, scans SONGS_FOLDER.
-
-        Returns:
-            Dictionary summary of the synchronization run.
-        """
-        run_folder = make_run_folder()
-        init_anchors_log(run_folder)
-
-        db_manager.initialize_folders()
-        ingest.ingest_existing_lrcs_and_cleanup_songs(folder=self.source_folder)
-
-        if audio_paths is None:
-            flacs = mutils.find_flac_files(folder=self.source_folder)
-        else:
-            flacs = [p for p in audio_paths if os.path.isfile(p)]
-
-        total_tracks = len(flacs)
-        self.stats["total"] = total_tracks
-        if total_tracks == 0:
-            self._emit("IDLE", "No audio files found to process.", 100)
-            return {"total": 0, "completed": 0, "run_folder": run_folder, "stats": self.stats}
-
-        self._emit("INITIALIZING", f"Found {total_tracks} track(s) to process.", 5)
-
-        results: List[Dict[str, Any]] = []
-
     def _process_single_track(
         self,
         fpath: str,
@@ -170,20 +145,31 @@ class LyricsSyncService:
         album = info.get("album")
         duration = info.get("duration")
 
-        # Tier 1: Canonical DB restore
+        # Tier 1: Inspect canonical DB and provenance.
+        # - Manual /editor edits are always preserved.
+        # - When refresh_from_providers is True, every non-manual DB entry is checked against
+        #   LRCLIB -> Musixmatch -> NetEase first so newly available curated LRCs upgrade the DB
+        #   (falling back to the existing DB entry if no provider has synced lyrics).
+        # - When refresh_from_providers is False, existing DB entries restore immediately.
+        fallback_db_entry: Optional[str] = None
         if not self.force_asr and artist and title:
             try:
                 db_entry = db_manager.search_similar_in_db(title, artist)
                 if db_entry:
-                    dest = os.path.join(LYRICS_FOLDER, f"{flac_base}.lrc")
-                    os.makedirs(LYRICS_FOLDER, exist_ok=True)
-                    shutil.copy2(db_entry, dest)
-                    append_anchor_entry(run_folder, basename, "restored_from_db", os.path.basename(db_entry))
-                    self.stats["db_hits"] += 1
-                    self.stats["completed"] += 1
-                    self.stats["processed"] += 1
-                    self._emit("RESTORED_DB", f"Restored canonical LRC from DB (ASR skipped): {os.path.basename(dest)}", track_percent, basename)
-                    return {"track": basename, "status": "restored_db", "lrc": dest}
+                    db_source = db_manager.get_db_source(db_entry)
+                    is_manual = db_source == "manual"
+                    if is_manual or not self.refresh_from_providers:
+                        dest = os.path.join(LYRICS_FOLDER, f"{flac_base}.lrc")
+                        os.makedirs(LYRICS_FOLDER, exist_ok=True)
+                        shutil.copy2(db_entry, dest)
+                        append_anchor_entry(run_folder, basename, "restored_from_db", os.path.basename(db_entry))
+                        self.stats["db_hits"] += 1
+                        self.stats["completed"] += 1
+                        self.stats["processed"] += 1
+                        src_label = db_source or "db"
+                        self._emit("RESTORED_DB", f"Restored LRC from DB [{src_label}] (ASR skipped): {os.path.basename(dest)}", track_percent, basename)
+                        return {"track": basename, "status": "restored_db", "lrc": dest}
+                    fallback_db_entry = db_entry
             except Exception as e:
                 mutils.dbg(f"DB restore attempt failed: {e}")
 
@@ -191,12 +177,14 @@ class LyricsSyncService:
         local_txt_name = f"{flac_base}.txt"
         local_txt_path = os.path.join(self.source_folder, local_txt_name)
         lyrics_txt_path = None
+        has_local_txt = False
 
         if os.path.exists(local_txt_path):
             dest_txt_path = os.path.join(run_folder, local_txt_name)
             try:
                 shutil.move(local_txt_path, dest_txt_path)
                 lyrics_txt_path = dest_txt_path
+                has_local_txt = True
                 self.stats["plain_lyrics"] += 1
                 self._emit("LOCAL_TXT", f"Found local lyrics override: {local_txt_name}", track_percent, basename)
             except Exception:
@@ -204,15 +192,16 @@ class LyricsSyncService:
                     shutil.copy2(local_txt_path, dest_txt_path)
                     os.remove(local_txt_path)
                     lyrics_txt_path = dest_txt_path
+                    has_local_txt = True
                     self.stats["plain_lyrics"] += 1
                 except Exception:
                     pass
 
-        # Tier 3: LRCLIB Native Client (Direct Synced & Plain Lyrics)
-        if not lyrics_txt_path and artist and title:
+        # Tier 3: LRCLIB Native Client (Exact /api/get + Ranked /api/search Fallback)
+        if not has_local_txt and artist and title:
             self._emit("LRCLIB", f"Querying LRCLIB for '{artist} - {title}'...", track_percent, basename)
             try:
-                lrclib_data = lrclib_client.get_lyrics(title, artist, album, duration)
+                lrclib_data = lrclib_client.get_lyrics_with_fallback(title, artist, album, duration)
                 if lrclib_data:
                     # If LRCLIB provides synced lyrics, write and archive directly (unless force_asr is requested)
                     synced_lrc = lrclib_data.get("syncedLyrics")
@@ -222,32 +211,94 @@ class LyricsSyncService:
                             os.makedirs(LYRICS_FOLDER, exist_ok=True)
                             with open(dest, "w", encoding="utf-8") as lf:
                                 lf.write(synced_lrc)
-                            db_manager.copy_to_lyrics_db(dest, title, artist)
-                            append_anchor_entry(run_folder, basename, "lrclib_synced_hit", "")
+                            db_manager.copy_to_lyrics_db(dest, title, artist, source="lrclib_synced")
+                            action_tag = "upgraded_lrclib_synced" if fallback_db_entry else "lrclib_synced_hit"
+                            append_anchor_entry(run_folder, basename, action_tag, "")
                             self.stats["lrclib_synced"] += 1
                             self.stats["completed"] += 1
                             self.stats["processed"] += 1
-                            self._emit("LRCLIB_SYNCED", f"Instantly applied LRCLIB synced lyrics (ASR skipped): {basename}", track_percent, basename)
+                            verb = "Upgraded DB entry with LRCLIB synced lyrics" if fallback_db_entry else "Instantly applied LRCLIB synced lyrics"
+                            self._emit("LRCLIB_SYNCED", f"{verb} (ASR skipped): {basename}", track_percent, basename)
                             return {"track": basename, "status": "lrclib_synced", "lrc": dest}
                         else:
                             self._emit("LRCLIB_SYNCED", f"Found LRCLIB synced lyrics, but Force ASR is active: proceeding with multi-model evaluation.", track_percent, basename)
 
-                    # If plain lyrics provided, use them for alignment
-                    plain_lyrics = lrclib_data.get("plainLyrics")
-                    if not plain_lyrics and synced_lrc:
-                        import re
-                        plain_lyrics = "\n".join([re.sub(r"^\[\d+:\d+(?:\.\d+)?\]", "", l).strip() for l in synced_lrc.splitlines() if l.strip()])
+                    # Keep plain lyrics as fallback only, still allowing Tier 3.5 to check synced providers first
+                    if not fallback_db_entry:
+                        plain_lyrics = lrclib_data.get("plainLyrics")
+                        if not plain_lyrics and synced_lrc:
+                            import re
+                            plain_lyrics = "\n".join([re.sub(r"^\[\d+:\d+(?:\.\d+)?\]", "", l).strip() for l in synced_lrc.splitlines() if l.strip()])
 
-                    if plain_lyrics and plain_lyrics.strip():
-                        outname = mutils.sanitize_filename(f"{title} - {artist}__lrclib.txt")
-                        outpath = os.path.join(run_folder, outname)
-                        with open(outpath, "w", encoding="utf-8") as pf:
-                            pf.write(plain_lyrics)
-                        lyrics_txt_path = outpath
-                        self.stats["plain_lyrics"] += 1
-                        self._emit("LRCLIB_PLAIN", f"Retrieved plain lyrics from LRCLIB for ASR alignment.", track_percent, basename)
+                        if plain_lyrics and plain_lyrics.strip():
+                            outname = mutils.sanitize_filename(f"{title} - {artist}__lrclib.txt")
+                            outpath = os.path.join(run_folder, outname)
+                            with open(outpath, "w", encoding="utf-8") as pf:
+                                pf.write(plain_lyrics)
+                            lyrics_txt_path = outpath
+                            self.stats["plain_lyrics"] += 1
+                            self._emit("LRCLIB_PLAIN", f"Retrieved plain lyrics from LRCLIB (checking Musixmatch/NetEase for synced before ASR)...", track_percent, basename)
             except Exception as e:
                 mutils.dbg(f"LRCLIB query failed: {e}")
+
+        # Tier 3.5: External Synced Providers (Musixmatch -> NetEase via syncedlyrics)
+        # Always check for synced LRC even when LRCLIB returned plain lyrics, because
+        # human-timed lyrics from Musixmatch/NetEase take priority over ASR inference.
+        if not has_local_txt and artist and title and (not self.force_asr or not lyrics_txt_path):
+            self._emit("PROVIDERS", f"Querying Musixmatch/NetEase for '{artist} - {title}'...", track_percent, basename)
+            try:
+                ext_data = self.external_resolver.fetch_lyrics(
+                    title,
+                    artist,
+                    duration=duration,
+                    allow_plain=(not bool(fallback_db_entry) and not bool(lyrics_txt_path)),
+                )
+                if ext_data:
+                    ext_provider = ext_data.get("provider", "External")
+                    ext_source_tag = ext_data.get("source_tag", "external_synced")
+                    ext_synced = ext_data.get("syncedLyrics")
+                    if ext_synced and ext_synced.strip() and not self.force_asr:
+                        dest = os.path.join(LYRICS_FOLDER, f"{flac_base}.lrc")
+                        os.makedirs(LYRICS_FOLDER, exist_ok=True)
+                        with open(dest, "w", encoding="utf-8") as lf:
+                            lf.write(ext_synced)
+                        db_manager.copy_to_lyrics_db(dest, title, artist, source=ext_source_tag)
+                        action_tag = f"upgraded_{ext_source_tag}" if fallback_db_entry else f"{ext_source_tag}_hit"
+                        append_anchor_entry(run_folder, basename, action_tag, "")
+                        self.stats["lrclib_synced"] += 1
+                        self.stats["completed"] += 1
+                        self.stats["processed"] += 1
+                        verb = f"Upgraded DB entry with {ext_provider} synced lyrics" if fallback_db_entry else f"Applied {ext_provider} synced lyrics"
+                        self._emit("PROVIDER_SYNCED", f"{verb} (ASR skipped): {basename}", track_percent, basename)
+                        return {"track": basename, "status": ext_source_tag, "lrc": dest}
+
+                    ext_plain = ext_data.get("plainLyrics")
+                    if ext_plain and ext_plain.strip() and not fallback_db_entry:
+                        outname = mutils.sanitize_filename(f"{title} - {artist}__{ext_provider.lower()}.txt")
+                        outpath = os.path.join(run_folder, outname)
+                        with open(outpath, "w", encoding="utf-8") as pf:
+                            pf.write(ext_plain)
+                        lyrics_txt_path = outpath
+                        self.stats["plain_lyrics"] += 1
+                        self._emit("PROVIDER_PLAIN", f"Retrieved plain lyrics from {ext_provider} for ASR alignment.", track_percent, basename)
+            except Exception as e:
+                mutils.dbg(f"External provider query failed: {e}")
+
+        # If no curated synced LRC was found online, restore existing legacy/ASR DB entry
+        # immediately rather than repeating expensive Whisper inference.
+        if fallback_db_entry and not self.force_asr:
+            try:
+                dest = os.path.join(LYRICS_FOLDER, f"{flac_base}.lrc")
+                os.makedirs(LYRICS_FOLDER, exist_ok=True)
+                shutil.copy2(fallback_db_entry, dest)
+                append_anchor_entry(run_folder, basename, "restored_from_db", os.path.basename(fallback_db_entry))
+                self.stats["db_hits"] += 1
+                self.stats["completed"] += 1
+                self.stats["processed"] += 1
+                self._emit("RESTORED_DB", f"No newer provider LRC found; restored existing DB entry: {os.path.basename(dest)}", track_percent, basename)
+                return {"track": basename, "status": "restored_db", "lrc": dest}
+            except Exception as e:
+                mutils.dbg(f"Fallback DB restore failed: {e}")
 
         # Tier 4: Genius API fallback
         if not lyrics_txt_path:
@@ -389,7 +440,14 @@ class LyricsSyncService:
                     mutils.dbg(f"Postprocess warning: {e}")
 
                 if artist and title:
-                    db_manager.copy_to_lyrics_db(lrc_out, title, artist)
+                    db_manager.copy_to_lyrics_db(
+                        lrc_out,
+                        title,
+                        artist,
+                        source="asr",
+                        model=chosen_model,
+                        score=round(float(chosen_score), 2),
+                    )
 
                 self.stats["completed"] += 1
                 self.stats["processed"] += 1
@@ -405,15 +463,23 @@ class LyricsSyncService:
 
     def process_tracks(self, audio_paths: Optional[List[str]] = None) -> Dict[str, Any]:
         """
-        Process multiple audio tracks in sequence.
+        Process multiple audio tracks in sequence across all supported audio extensions.
         """
         if audio_paths:
-            flacs = [p for p in audio_paths if os.path.exists(p)]
+            flacs = [p for p in audio_paths if os.path.isfile(p)]
         else:
-            flacs = mutils.find_flac_files(self.source_folder)
+            valid_exts = {".flac", ".mp3", ".wav", ".ogg", ".m4a"}
+            if os.path.isdir(self.source_folder):
+                flacs = [
+                    os.path.join(self.source_folder, f)
+                    for f in sorted(os.listdir(self.source_folder))
+                    if os.path.splitext(f)[1].lower() in valid_exts
+                ]
+            else:
+                flacs = []
 
         total_tracks = len(flacs)
-        self.stats["total_tracks"] = total_tracks
+        self.stats["total"] = total_tracks
 
         # Prepare folders & ingest local LRCs
         ingest.prepare_folders()
@@ -422,6 +488,15 @@ class LyricsSyncService:
         # Initialize per-run logger
         run_folder = make_run_folder()
         init_anchors_log(run_folder)
+
+        if total_tracks == 0:
+            self._emit("IDLE", "No audio files found to process.", 100)
+            return {
+                "total": 0,
+                "processed": 0,
+                "results": [],
+                "run_folder": run_folder,
+            }
 
         self._emit("INITIALIZING", f"Found {total_tracks} track(s) to process.", 5)
 

@@ -3,9 +3,9 @@ modules/lrc_postprocess.py
 LRC post-processing utilities.
 
 Responsibilities:
- - The first LRC line is preserved untouched.
- - Lines may be split at tokens that start with an uppercase letter,
-   unless excluded by preceding characters or exception lists.
+ - Numeric timestamp LRC lines (including the first line) may be split at tokens
+   that start with an uppercase letter, unless excluded by preceding characters
+   or exception lists.
  - proper_names.txt provides additional exception tokens.
 """
 
@@ -147,11 +147,6 @@ def split_capitalized_intralines(lrc_path: str, out_path: Optional[str] = None, 
         start = starts[i]
         end = starts[i+1] if i+1 < n else (start + fallback_dur)
         text = texts[i]
-
-        # Rule: never split the first file line
-        if i == 0:
-            result.append((start, text.strip()))
-            continue
 
         spans = _token_spans(text)
         if not spans:

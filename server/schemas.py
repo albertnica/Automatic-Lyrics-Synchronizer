@@ -22,6 +22,22 @@ class SongItem(BaseModel):
     album: Optional[str] = Field(None, description="Extracted album name")
     duration: Optional[float] = Field(None, description="Track duration in seconds")
     has_lrc: bool = Field(False, description="True if a synchronized LRC exists in lyrics/ or .lyrics_db/")
+    lrc_created_at: Optional[float] = Field(
+        None,
+        description="Unix timestamp of the resolved LRC file creation date, if available",
+    )
+    lrc_source: Optional[str] = Field(
+        None,
+        description="Provenance source of the LRC ('lrclib_synced', 'musixmatch_synced', 'netease_synced', 'asr', 'manual')",
+    )
+    lrc_model: Optional[str] = Field(
+        None,
+        description="ASR model identifier when generated via inference (e.g. 'openai/whisper-large-v3-turbo')",
+    )
+    lrc_score: Optional[float] = Field(
+        None,
+        description="Alignment decision score when generated via ASR inference",
+    )
 
 
 class ModelInfo(BaseModel):
@@ -55,6 +71,10 @@ class SyncRequest(BaseModel):
     file_path: Optional[str] = Field(None, description="Specific audio path when mode is 'file'")
     models: Optional[List[str]] = Field(None, description="List of ASR models in priority order")
     force_asr: bool = Field(False, description="Whether to bypass LRCLIB/DB and force multi-model ASR transcription")
+    refresh_from_providers: bool = Field(
+        False,
+        description="When True, query LRCLIB / Musixmatch / NetEase before .lyrics_db/ and overwrite non-manual DB entries when synced lyrics are found",
+    )
 
 
 class SyncTaskResponse(BaseModel):

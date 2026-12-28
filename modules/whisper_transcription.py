@@ -9,6 +9,7 @@ Responsibilities:
 - expose simple APIs: `transcribe_with_model` (single-model run) and `transcribe_iter_models`.
 """
 
+import gc
 import os
 import sys
 import warnings
@@ -17,36 +18,65 @@ from typing import List, Dict, Any, Optional, Tuple, Callable
 from config import TRANSCRIBE_MODELS
 from .logs_manager import dbg, info
 
-try:
-    from transformers import pipeline
-    from transformers import logging as transformers_logging
-except Exception:
-    pipeline = None
-    transformers_logging = None
+# Lazy-loaded ML handles so FastAPI startup/reload and DB/LRCLIB-only runs
+# do not pay the ~27s cold import cost of torch, transformers, and qwen_asr.
+_UNSET = object()
+pipeline: Any = _UNSET
+transformers_logging: Any = _UNSET
+Qwen3ASRModel: Any = _UNSET
+torch: Any = _UNSET
 
-try:
-    from qwen_asr import Qwen3ASRModel
-except Exception:
-    Qwen3ASRModel = None
-
-try:
-    import torch
-except Exception:
-    torch = None
-
-# Reduce transformers telemetry and verbose logs when available.
-# These environment variables and logger adjustments attempt to quiet HF/transformers
-# so CLI output remains readable.
+# Reduce transformers telemetry and verbose logs before lazy import.
 os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
 os.environ.setdefault("TRANSFORMERS_VERBOSITY", "error")
 try:
     logging.getLogger("transformers").setLevel(logging.ERROR)
     logging.getLogger("transformers.generation_utils").setLevel(logging.ERROR)
-    if transformers_logging is not None:
-        transformers_logging.set_verbosity_error()
 except Exception:
-    # Do not fail if logging APIs are unavailable.
     pass
+
+
+def _get_torch() -> Any:
+    """Lazily import PyTorch on first ASR invocation."""
+    global torch
+    if torch is _UNSET:
+        try:
+            import torch as _torch
+            torch = _torch
+        except Exception:
+            torch = None
+    return torch
+
+
+def _get_transformers_pipeline() -> Any:
+    """Lazily import Hugging Face transformers.pipeline on first Whisper invocation."""
+    global pipeline, transformers_logging
+    if pipeline is _UNSET:
+        try:
+            from transformers import pipeline as _pipeline
+            from transformers import logging as _transformers_logging
+            pipeline = _pipeline
+            transformers_logging = _transformers_logging
+            try:
+                transformers_logging.set_verbosity_error()
+            except Exception:
+                pass
+        except Exception:
+            pipeline = None
+            transformers_logging = None
+    return pipeline
+
+
+def _get_qwen_model_cls() -> Any:
+    """Lazily import Qwen3ASRModel (and its nagisa tokenizer) only when a Qwen model is requested."""
+    global Qwen3ASRModel
+    if Qwen3ASRModel is _UNSET:
+        try:
+            from qwen_asr import Qwen3ASRModel as _Qwen3ASRModel
+            Qwen3ASRModel = _Qwen3ASRModel
+        except Exception:
+            Qwen3ASRModel = None
+    return Qwen3ASRModel
 
 # Load HF_TOKEN from credentials if available
 try:
@@ -104,14 +134,15 @@ def _detect_device(requested: int) -> int:
     """
     Auto-detect device: prefer CUDA if available, otherwise fall back to CPU.
     """
-    if torch is None:
+    torch_mod = _get_torch()
+    if torch_mod is None:
         info("torch not available -> using CPU.")
         return -1
     try:
-        if getattr(torch, "cuda", None) is not None and torch.cuda.is_available():
+        if getattr(torch_mod, "cuda", None) is not None and torch_mod.cuda.is_available():
             # Prefer the first CUDA device by default.
             try:
-                count = torch.cuda.device_count()
+                count = torch_mod.cuda.device_count()
                 if count > 0:
                     info("Auto-detected CUDA available -> using cuda:0")
                     return 0
@@ -125,39 +156,91 @@ def _detect_device(requested: int) -> int:
         dbg(f"_detect_device error: {e}")
         return -1
 
+def _release_gpu_memory() -> None:
+    """
+    Reclaim Python references and CUDA caching-allocator blocks between models.
+
+    Why:
+    Sequential multi-model runs (e.g. large-v3-turbo -> medium -> small) on 8 GB GPUs
+    otherwise accumulate cached VRAM across iterations and spill into slow Windows WDDM
+    shared system memory.
+    """
+    gc.collect()
+    torch_mod = torch if torch is not _UNSET else None
+    if torch_mod is not None and getattr(torch_mod, "cuda", None) is not None:
+        try:
+            if torch_mod.cuda.is_available():
+                torch_mod.cuda.empty_cache()
+                if hasattr(torch_mod.cuda, "ipc_collect"):
+                    torch_mod.cuda.ipc_collect()
+        except Exception as e:
+            dbg(f"_release_gpu_memory warning: {e}")
+
+
 def _safe_pipeline_init(model_name: str, device: int, **kwargs):
     """
-    Initialize a transformers ASR pipeline safely and return it, or None on failure.
+    Initialize a transformers ASR pipeline safely and return (pipeline, error).
     """
-    if pipeline is None:
+    pipeline_fn = _get_transformers_pipeline()
+    if pipeline_fn is None:
         dbg("transformers.pipeline unavailable.")
-        return None
+        return None, "transformers.pipeline unavailable"
+
+    torch_mod = _get_torch()
+    init_kwargs = dict(kwargs)
+    if device >= 0 and torch_mod is not None:
+        # Use FP16 on CUDA GPUs to halve VRAM footprint and enable Tensor Cores.
+        # Keep batch_size=4 so peak VRAM stays well below 8 GB on consumer GPUs.
+        init_kwargs.setdefault("dtype", torch_mod.float16)
+        init_kwargs.setdefault("batch_size", 4)
+    else:
+        if torch_mod is not None:
+            init_kwargs.setdefault("dtype", torch_mod.float32)
+        init_kwargs.setdefault("batch_size", 1)
+
+    # Fixed 30s chunking bounds every decode call and prevents Whisper long-form
+    # sequential seek/repetition hangs on instrumental EDM drops.
+    init_kwargs.setdefault("chunk_length_s", 30)
+    init_kwargs.setdefault("ignore_warning", True)
+
     orig_stderr = sys.stderr
     try:
         # Temporarily replace stderr to suppress known noisy messages during init.
         sys.stderr = _StderrFilter(orig_stderr)
-        p = pipeline('automatic-speech-recognition', model=model_name, device=device, **kwargs)
-        return p
+        p = pipeline_fn('automatic-speech-recognition', model=model_name, device=device, **init_kwargs)
+        return p, None
     except Exception as e:
         dbg(f"pipeline init error for {model_name} on device {device}: {e}")
-        return None
+        return None, str(e)
     finally:
         sys.stderr = orig_stderr
 
 def _safe_pipeline_call(pipeline_obj, audio_path: str, **kwargs):
     """
-    Invoke the pipeline on an audio file while filtering noisy stderr; return output or None.
+    Invoke the pipeline on an audio file while filtering noisy stderr; return (output, error).
     """
     if pipeline_obj is None:
-        return None
+        return None, "Pipeline object is None"
+
+    call_kwargs = dict(kwargs)
+    if getattr(pipeline_obj, "type", "") == "seq2seq_whisper":
+        # Override transformers' default num_beams=5 / 448-token cap with fast greedy
+        # decoding and a bounded 192-token budget per 30s chunk to prevent WDDM VRAM
+        # spillover and EDM instrumental hallucination loops.
+        gen_kwargs = dict(call_kwargs.get("generate_kwargs") or {})
+        gen_kwargs.setdefault("num_beams", 1)
+        gen_kwargs.setdefault("max_new_tokens", 192)
+        gen_kwargs.setdefault("condition_on_prev_tokens", False)
+        call_kwargs["generate_kwargs"] = gen_kwargs
+
     orig_stderr = sys.stderr
     try:
         sys.stderr = _StderrFilter(orig_stderr)
-        out = pipeline_obj(audio_path, return_timestamps=True, **kwargs)
-        return out
+        out = pipeline_obj(audio_path, return_timestamps=True, **call_kwargs)
+        return out, None
     except Exception as e:
         dbg(f"pipeline call error: {e}")
-        return None
+        return None, str(e)
     finally:
         sys.stderr = orig_stderr
 
@@ -172,21 +255,29 @@ def transcribe_with_qwen(model_name: str, audio_path: str) -> Tuple[Optional[Dic
     """
     Run speech recognition using native Qwen3ASRModel from qwen-asr package with forced aligner timestamps.
     """
-    if Qwen3ASRModel is None:
+    qwen_cls = _get_qwen_model_cls()
+    if qwen_cls is None:
         err = "qwen-asr package is not installed."
         dbg(err)
         return None, err
 
+    torch_mod = _get_torch()
+    if torch_mod is None:
+        err = "torch package is not installed."
+        dbg(err)
+        return None, err
+
+    model = None
     try:
-        device_str = "cuda:0" if (torch and getattr(torch, "cuda", None) and torch.cuda.is_available()) else "cpu"
-        dtype = torch.float16 if device_str.startswith("cuda") else torch.float32
+        device_str = "cuda:0" if (getattr(torch_mod, "cuda", None) and torch_mod.cuda.is_available()) else "cpu"
+        dtype = torch_mod.float16 if device_str.startswith("cuda") else torch_mod.float32
 
         info(f"Loading Qwen ASR model '{model_name}' on {device_str}...")
         aligner_id = "Qwen/Qwen3-ForcedAligner-0.6B"
         aligner_kwargs = dict(dtype=dtype, device_map=device_str)
 
         try:
-            model = Qwen3ASRModel.from_pretrained(
+            model = qwen_cls.from_pretrained(
                 model_name,
                 device_map=device_str,
                 dtype=dtype,
@@ -197,7 +288,7 @@ def transcribe_with_qwen(model_name: str, audio_path: str) -> Tuple[Optional[Dic
             has_aligner = True
         except Exception as align_err:
             dbg(f"ForcedAligner failed to load ({align_err}); falling back to base model.")
-            model = Qwen3ASRModel.from_pretrained(
+            model = qwen_cls.from_pretrained(
                 model_name,
                 device_map=device_str,
                 dtype=dtype,
@@ -237,30 +328,33 @@ def transcribe_with_qwen(model_name: str, audio_path: str) -> Tuple[Optional[Dic
         err_msg = f"Qwen ASR error: {e}"
         dbg(err_msg)
         return None, err_msg
+    finally:
+        del model
+        _release_gpu_memory()
 
 
 def transcribe_with_hf(model_name: str, audio_path: str) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
     """
-    Run speech recognition using standard Hugging Face pipeline (Whisper, Distil-Whisper, etc.).
+    Run speech recognition using standard Hugging Face pipeline (Whisper, Distil-Whisper, etc.)
+    with FP16 GPU acceleration, bounded 30s chunking, and deterministic VRAM teardown.
     """
     actual_device = _detect_device(None)
+    p = None
     try:
-        p = _safe_pipeline_init(model_name, device=actual_device)
+        p, init_err = _safe_pipeline_init(model_name, device=actual_device)
+        if p is None:
+            return None, f"Pipeline initialization failed for model '{model_name}': {init_err or 'unknown error'}"
+
+        out, call_err = _safe_pipeline_call(p, audio_path)
+        if out is None:
+            return None, f"Pipeline execution failed for model '{model_name}': {call_err or 'no output'}"
+
+        return {"model": model_name, "result": out}, None
     except Exception as e:
-        return None, f"Pipeline init error: {e}"
-
-    if p is None:
-        return None, f"Pipeline initialization failed for model '{model_name}'"
-
-    try:
-        out = _safe_pipeline_call(p, audio_path)
-    except Exception as e:
-        return None, f"Pipeline execution error: {e}"
-
-    if out is None:
-        return None, f"Pipeline returned no output for model '{model_name}'"
-
-    return {"model": model_name, "result": out}, None
+        return None, f"Pipeline error for '{model_name}': {e}"
+    finally:
+        del p
+        _release_gpu_memory()
 
 
 def transcribe_with_model(model_name: str, audio_path: str) -> Optional[Dict[str, Any]]:

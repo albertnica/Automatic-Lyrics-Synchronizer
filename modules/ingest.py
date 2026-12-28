@@ -80,13 +80,15 @@ def ingest_existing_lrcs_and_cleanup_songs(folder: str = SONGS_FOLDER):
 
             db_dest = os.path.join(LYRICS_DB_FOLDER, f"{canonical_db_name}.lrc")
 
-            # Copy authoritative LRC into DB, overwriting existing DB entry.
+            # Copy authoritative LRC into DB, overwriting existing DB entry and marking as manual.
             try:
+                from . import db_manager
                 if os.path.exists(db_dest):
                     os.remove(db_dest)
                     dbg(f"existing DB entry removed to be replaced: {db_dest}")
                 shutil.copy2(dest_lyrics, db_dest)
-                dbg(f"copied to DB {os.path.basename(db_dest)} (overwrote if existed)")
+                db_manager.record_db_source(os.path.basename(db_dest), "manual")
+                dbg(f"copied to DB {os.path.basename(db_dest)} (source=manual)")
             except Exception as e:
                 info(f"warning: error copying {dest_lyrics} to DB: {e}")
         except Exception as e:
@@ -112,10 +114,11 @@ def ingest_existing_lrcs_and_cleanup_songs(folder: str = SONGS_FOLDER):
 
 def prepare_folders() -> None:
     """
-    Ensure the output lyrics directory and canonical lyrics database exist.
+    Ensure the output lyrics directory and canonical lyrics database exist
+    without deleting previously synchronized LRC files.
     """
     from . import db_manager
-    db_manager.initialize_folders()
+    db_manager.ensure_folders()
 
 
 def ingest_existing_lrcs(folder: str = SONGS_FOLDER) -> None:

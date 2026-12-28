@@ -91,18 +91,26 @@ WEB_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 if os.path.isdir(WEB_DIR):
     app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
 
+    @app.get("/favicon.ico", include_in_schema=False)
+    async def serve_favicon():
+        """Serve the studio favicon to prevent root /favicon.ico 404 requests."""
+        ico_file = os.path.join(WEB_DIR, "favicon.ico")
+        if os.path.isfile(ico_file):
+            return FileResponse(ico_file, media_type="image/x-icon")
+        return FileResponse(os.path.join(WEB_DIR, "favicon.svg"), media_type="image/svg+xml")
+
     @app.get("/", include_in_schema=False)
     @app.get("/sync", include_in_schema=False)
     async def serve_sync_page():
         """Serve Page 1: Transcription and Model Setup."""
         index_file = os.path.join(WEB_DIR, "index.html")
-        return FileResponse(index_file)
+        return FileResponse(index_file, headers={"Cache-Control": "no-cache"})
 
     @app.get("/editor", include_in_schema=False)
     async def serve_editor_page():
         """Serve Page 2: LRC Studio and Micro-Editor."""
         editor_file = os.path.join(WEB_DIR, "editor.html")
-        return FileResponse(editor_file)
+        return FileResponse(editor_file, headers={"Cache-Control": "no-cache"})
 
 
 if __name__ == "__main__":

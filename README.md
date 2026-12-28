@@ -52,13 +52,14 @@ Interactive setup with native folder picker, Hugging Face model search and local
 git clone https://github.com/your-username/Automatic-Lyrics-Synchronizer.git
 cd Automatic-Lyrics-Synchronizer
 
-# Install dependencies
+# Install dependencies (or run setup.bat on Windows)
 pip install -r requirements.txt
+pip install --no-deps qwen-asr==0.0.6
 ```
 
 *(Optional) Install GPU-accelerated PyTorch:*
 ```powershell
-pip install --index-url https://download.pytorch.org/whl/cu121 torch torchvision
+pip install --force-reinstall torch==2.16.0 --index-url https://download.pytorch.org/whl/cu132
 ```
 
 ### 2. Launching the Web Studio

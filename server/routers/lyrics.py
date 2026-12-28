@@ -12,8 +12,8 @@ import re
 from typing import List, Optional
 from fastapi import APIRouter, HTTPException, Query
 
-from config import LYRICS_FOLDER, LYRICS_DB_FOLDER
-from modules import db_manager
+from config import LYRICS_FOLDER, LYRICS_DB_FOLDER, SONGS_FOLDER
+from modules import db_manager, utils as mutils
 from server.schemas import LrcDocument, LyricLine, LrcSaveRequest
 
 router = APIRouter(prefix="/api/lyrics", tags=["Lyrics"])
@@ -107,13 +107,28 @@ async def save_lyrics(
             with open(custom_lrc, "w", encoding="utf-8") as f:
                 f.write(payload.raw_content)
 
-        # Parse artist and title if available to copy to .lyrics_db
-        if " - " in safe_base:
+        # Resolve canonical artist/title from matching audio tags before archiving as 'manual'
+        artist = None
+        title = None
+        search_dirs = [d for d in (folder, SONGS_FOLDER) if d and os.path.isdir(d)]
+        for sdir in search_dirs:
+            for ext in (".flac", ".mp3", ".wav", ".ogg", ".m4a"):
+                audio_candidate = os.path.join(sdir, f"{safe_base}{ext}")
+                if os.path.isfile(audio_candidate):
+                    meta = mutils.extract_audio_info(audio_candidate)
+                    artist = meta.get("artist")
+                    title = meta.get("title")
+                    break
+            if artist and title:
+                break
+
+        if artist and title:
+            db_manager.copy_to_lyrics_db(lrc_path, title, artist, source="manual")
+        elif " - " in safe_base:
             parts = safe_base.split(" - ", 1)
-            artist, title = parts[0].strip(), parts[1].strip()
-            db_manager.copy_to_lyrics_db(lrc_path, title, artist)
+            db_manager.copy_to_lyrics_db(lrc_path, parts[1].strip(), parts[0].strip(), source="manual")
         else:
-            db_manager.copy_to_lyrics_db(lrc_path, safe_base, "Unknown Artist")
+            db_manager.copy_to_lyrics_db(lrc_path, safe_base, "Unknown Artist", source="manual")
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to write LRC: {e}")
 

@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <linearGradient id="studio-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#4f46e5"/>
+      <stop offset="52%" stop-color="#7c3aed"/>
+      <stop offset="100%" stop-color="#d946ef"/>
+    </linearGradient>
+    <linearGradient id="glass-sheen" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.24"/>
+      <stop offset="45%" stop-color="#ffffff" stop-opacity="0.02"/>
+      <stop offset="100%" stop-color="#0a0d14" stop-opacity="0.22"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Glassmorphic rounded squircle base -->
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#studio-grad)"/>
+  <rect x="2.75" y="2.75" width="58.5" height="58.5" rx="15.25" fill="url(#glass-sheen)" stroke="#ffffff" stroke-opacity="0.22" stroke-width="1.5"/>
+
+  <!-- Synchronized lyric cue bars (left negative space) -->
+  <rect x="10" y="18" width="11.5" height="4.2" rx="2.1" fill="#38bdf8"/>
+  <rect x="10" y="26.5" width="8.5" height="4.2" rx="2.1" fill="#ffffff" fill-opacity="0.68"/>
+
+  <!-- Flush-joined beamed eighth-note mark -->
+  <path d="M26.5 44.5 V18 L49.5 13.5 V39.5" fill="none" stroke="#ffffff" stroke-width="4.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="22.1" cy="44.5" r="6.8" fill="#ffffff"/>
+  <circle cx="45.1" cy="39.5" r="6.8" fill="#ffffff"/>
+</svg>

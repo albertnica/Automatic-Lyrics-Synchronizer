@@ -41,6 +41,7 @@ htmlcov/
 credentials.json
 secrets.json
 deleter.py
+LRCGET.lnk
 
 # Data and pipeline output directories
 .logs/

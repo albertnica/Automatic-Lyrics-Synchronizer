@@ -29,7 +29,8 @@ def _run_sync_task(
     audio_paths: Optional[list],
     models: Optional[list],
     folder_path: Optional[str] = None,
-    force_asr: bool = False
+    force_asr: bool = False,
+    refresh_from_providers: bool = False,
 ) -> None:
     """
     Background worker executing LyricsSyncService in a dedicated thread.
@@ -50,6 +51,7 @@ def _run_sync_task(
         progress_callback=progress_callback,
         source_folder=folder_path,
         force_asr=force_asr,
+        refresh_from_providers=refresh_from_providers,
     )
     try:
         task_data["status"] = "running"
@@ -95,7 +97,14 @@ async def start_sync_task(payload: SyncRequest) -> SyncTaskResponse:
 
     worker = threading.Thread(
         target=_run_sync_task,
-        args=(task_id, audio_paths, payload.models, payload.folder_path, payload.force_asr),
+        args=(
+            task_id,
+            audio_paths,
+            payload.models,
+            payload.folder_path,
+            payload.force_asr,
+            payload.refresh_from_providers,
+        ),
         daemon=True,
     )
     worker.start()
