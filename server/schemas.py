@@ -112,6 +112,62 @@ class LrcSaveRequest(BaseModel):
     raw_content: str = Field(..., description="Full raw LRC formatted string")
 
 
+class AsrRawWord(BaseModel):
+    """
+    Single word-level timestamp emitted by the granular DTW ASR engine.
+    """
+    word: str = Field(..., description="Inferred word text")
+    start: float = Field(..., description="Word start timestamp in seconds")
+    end: Optional[float] = Field(None, description="Word end timestamp in seconds")
+
+
+class AsrRawChunk(BaseModel):
+    """
+    Single raw timestamped segment emitted by an ASR model before lyric alignment.
+    """
+    start: float = Field(..., description="Segment start timestamp in seconds")
+    end: Optional[float] = Field(None, description="Segment end timestamp in seconds, if present")
+    text: str = Field(..., description="Raw words inferred by the ASR model for this span")
+    words: List[AsrRawWord] = Field(
+        default_factory=list,
+        description="Optional per-word DTW timestamps belonging to this segment",
+    )
+
+
+class AsrModelRawOutput(BaseModel):
+    """
+    Complete raw ASR transcription output for a single evaluated model on a track.
+    """
+    model: str = Field(..., description="Display model identifier, e.g. openai/whisper-large-v3-turbo")
+    model_key: str = Field(..., description="Filesystem-safe model suffix used in log filenames")
+    is_winner: bool = Field(False, description="True if this model produced the winning alignment")
+    score: Optional[float] = Field(None, description="Decision engine alignment score from debug log, if available")
+    run_id: str = Field(..., description="Run log folder identifier under .logs/")
+    chunks: List[AsrRawChunk] = Field(default_factory=list, description="Chronological raw ASR chunks")
+
+
+class AsrRawResponse(BaseModel):
+    """
+    Collection of raw ASR model transcriptions discovered in .logs/ for a track.
+    """
+    track_base: str
+    available: bool = False
+    winning_model: Optional[str] = None
+    models: List[AsrModelRawOutput] = Field(default_factory=list)
+
+
+class TrackPurgeResponse(BaseModel):
+    """
+    Audit summary returned after wiping all cached lyrics, DB provenance, and ASR logs for a track.
+    """
+    track_base: str
+    resolved_title: Optional[str] = None
+    resolved_artist: Optional[str] = None
+    deleted_files: List[str] = Field(default_factory=list)
+    removed_db_keys: List[str] = Field(default_factory=list)
+    cleared_logs_count: int = 0
+
+
 class ShutdownResponse(BaseModel):
     """
     Response confirming initiation of studio server shutdown.

@@ -364,6 +364,7 @@ class LyricsSyncService:
                     for s in segs:
                         fh.write(json.dumps(s, ensure_ascii=False) + "\n")
 
+                anchored_lines = 0
                 if lyrics_txt_path:
                     segments = lyrics_checker.read_segments_flex(Path(tmp_jsonl))
                     lyrics_lines, non_empty_idxs = lyrics_checker.load_lyrics_lines(Path(lyrics_txt_path))
@@ -371,7 +372,15 @@ class LyricsSyncService:
                         segments, lyrics_lines, non_empty_idxs, max_window=3, threshold=0.50
                     )
                     line_ts = lyrics_checker.compute_line_timestamps(line_assignments, segments, lyrics_lines)
-                    line_ts = lyrics_checker.interpolate_missing_timestamps(line_ts, lyrics_lines)
+                    anchored_lines = sum(
+                        1 for li in non_empty_idxs if line_ts.get(li, {}).get("start") is not None
+                    )
+                    line_ts = lyrics_checker.interpolate_missing_timestamps(
+                        line_ts,
+                        lyrics_lines,
+                        audio_path=fpath,
+                        audio_duration=duration,
+                    )
                     line_ts = lyrics_checker.fill_null_timestamps_with_neighbors(line_ts)
 
                     out_jsonl = os.path.join(run_folder, f"{flac_base}__{safe_model_tag}_aligned.jsonl")
@@ -397,6 +406,7 @@ class LyricsSyncService:
                     "raw_jsonl": tmp_jsonl,
                     "aligned_jsonl": out_jsonl,
                     "entries_count": entries,
+                    "anchored_lines": anchored_lines,
                 })
             except Exception as e:
                 mutils.dbg(f"Error evaluating model {model_name}: {e}")
@@ -433,9 +443,15 @@ class LyricsSyncService:
                 lrc_writer.write_lrc(entries, lrc_out)
 
                 try:
-                    from modules.lrc_postprocess import split_capitalized_intralines, append_trailing_empty_line
-                    split_capitalized_intralines(lrc_out, out_path=None, fallback_dur=5.0)
-                    append_trailing_empty_line(lrc_out, extra_seconds=20.0, out_path=None)
+                    from modules.lrc_postprocess import append_trailing_empty_line
+                    # Reference lines already preserve authentic line breaks via unique
+                    # monotonic per-line timestamps; avoid splitting acronyms/proper nouns.
+                    append_trailing_empty_line(
+                        lrc_out,
+                        extra_seconds=5.0,
+                        out_path=None,
+                        max_timestamp=duration,
+                    )
                 except Exception as e:
                     mutils.dbg(f"Postprocess warning: {e}")
 

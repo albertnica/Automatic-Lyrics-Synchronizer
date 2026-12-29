@@ -6,7 +6,7 @@
   <title>LRC Studio & Micro-Editor - Automatic Lyrics Synchronizer</title>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
   <link rel="alternate icon" type="image/x-icon" href="/favicon.ico">
-  <link rel="stylesheet" href="/static/style.css?v=2.4">
+  <link rel="stylesheet" href="/static/style.css?v=2.12">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
@@ -79,18 +79,26 @@
         </div>
 
         <!-- Search Input -->
-        <div>
+        <div class="track-search-wrap">
           <input
             type="text"
             id="track-search-input"
-            class="input-field"
-            style="padding: 8px 11px; font-size: 0.81rem;"
+            class="input-field track-search-input"
             placeholder="Filter title, artist, source or model..."
-            oninput="applyFiltersAndSort()"
+            oninput="onSearchInput()"
           >
+          <button
+            type="button"
+            id="track-search-clear"
+            class="search-clear-btn"
+            onclick="clearSearchInput()"
+            title="Clear search"
+            aria-label="Clear search"
+            style="display: none;"
+          >&times;</button>
         </div>
 
-        <!-- Sort Control (Alphabetical / LRC Creation Date) -->
+        <!-- Sort Control (Alphabetical / LRC Creation Date / ASR Score) -->
         <div class="track-sort-bar" role="group" aria-label="Sort tracks">
           <div class="sort-segment">
             <button
@@ -100,7 +108,7 @@
               onclick="setSortMode('alpha')"
               title="Sort alphabetically by title"
             >
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h10M3 12h7M3 18h4"/><path d="M17 6v12m0 0-3-3m3 3 3-3"/></svg>
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h10M3 12h7M3 18h4"/><path d="M17 6v12m0 0-3-3m3 3 3-3"/></svg>
               A–Z
             </button>
             <button
@@ -110,8 +118,18 @@
               onclick="setSortMode('created')"
               title="Sort by LRC file creation date"
             >
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg>
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg>
               Created
+            </button>
+            <button
+              type="button"
+              id="sort-btn-score"
+              class="sort-pill"
+              onclick="setSortMode('score')"
+              title="Sort by ASR alignment score (lowest confidence first by default)"
+            >
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m7 14 4-4 3 3 5-6"/></svg>
+              Score
             </button>
           </div>
           <button
@@ -124,6 +142,12 @@
           >
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><polyline points="5 12 12 5 19 12"/></svg>
           </button>
+        </div>
+
+        <!-- Quick Provenance & Model Filters -->
+        <div class="track-filters-stack" aria-label="Filter tracks by source">
+          <div id="source-filter-bar" class="filter-chip-rail" role="group" aria-label="Source filter"></div>
+          <div id="model-filter-bar" class="filter-chip-rail filter-model-rail" role="group" aria-label="ASR model filter" style="display: none;"></div>
         </div>
 
         <!-- Scrollable Track List -->
@@ -156,72 +180,149 @@
         </div>
 
         <div class="active-track-stage">
-          <div class="active-track-meta">
+          <div class="active-track-top">
             <div id="active-track-artist" class="active-track-eyebrow">ACTIVE TRACK</div>
-            <div id="active-track-name" class="active-track-title">No track selected</div>
+            <div class="active-track-badges">
+              <span id="active-track-source-badge" class="source-badge source-legacy" style="display: none;"></span>
+              <span id="cue-counter-pill" class="cue-counter-pill">0 cues</span>
+              <button
+                type="button"
+                id="purge-track-btn"
+                class="icon-btn purge-track-btn"
+                onclick="purgeCurrentTrack()"
+                title="Reset track: purge LRC, .lyrics_db provenance & ASR logs to reprocess from scratch"
+                aria-label="Purge track lyrics and traceability"
+                disabled
+              >
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
+              </button>
+            </div>
           </div>
-          <div class="active-track-badges">
-            <span id="active-track-source-badge" class="source-badge source-legacy" style="display: none;"></span>
-            <span id="cue-counter-pill" class="cue-counter-pill">0 cues</span>
-          </div>
+          <div id="active-track-name" class="active-track-title">No track selected</div>
         </div>
 
         <div class="waveform-deck">
-          <div id="waveform" style="min-height: 140px;"></div>
+          <div id="waveform-stage" class="waveform-stage" title="Click or drag horizontally to scrub audio">
+            <div id="waveform" class="waveform-canvas-host"></div>
+            <div id="waveform-cue-ticks" class="waveform-cue-ticks" aria-hidden="true"></div>
+            <div id="waveform-hover-line" class="waveform-hover-line" aria-hidden="true"></div>
+            <div id="waveform-hover-tip" class="waveform-hover-tip" aria-hidden="true">00:00.00</div>
+          </div>
           <div class="transport-bar">
             <div class="timecode-readout">
               <span id="current-time-display">00:00.00</span>
               <span class="timecode-total"> / <span id="duration-time-display">00:00.00</span></span>
             </div>
             <div class="transport-controls">
-              <button type="button" id="skip-back-btn" class="transport-ghost-btn" onclick="skipSeconds(-5)" title="Back 5 seconds" disabled>-5s</button>
               <button type="button" id="play-pause-btn" class="btn btn-primary" style="padding: 7px 14px;" onclick="togglePlayPause()" disabled>
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="5 3 19 12 5 21 5 3"/></svg>
                 Play
               </button>
-              <button type="button" id="skip-fwd-btn" class="transport-ghost-btn" onclick="skipSeconds(5)" title="Forward 5 seconds" disabled>+5s</button>
-              <button type="button" id="speed-btn" class="transport-ghost-btn" onclick="cyclePlaybackRate()" title="Cycle playback speed" disabled>1.0x</button>
+              <div class="speed-switch" role="group" aria-label="Playback speed">
+                <button type="button" id="speed-1x-btn" class="speed-pill active" onclick="setPlaybackSpeed(1)" title="Normal playback speed (1x)" disabled>x1</button>
+                <button type="button" id="speed-2x-btn" class="speed-pill" onclick="setPlaybackSpeed(2)" title="Double playback speed (2x)" disabled>x2</button>
+              </div>
             </div>
           </div>
         </div>
 
-        <!-- Global Offset Mastering Control -->
-        <div class="global-offset-bar">
-          <span class="global-offset-label" title="Shift all lyric timestamps uniformly">Global Shift</span>
-          <div class="global-offset-pills">
-            <button type="button" class="nudge-btn" onclick="shiftAllCues(-0.5)" title="Shift all cues -500ms">-500ms</button>
-            <button type="button" class="nudge-btn" onclick="shiftAllCues(-0.1)" title="Shift all cues -100ms">-100ms</button>
-            <button type="button" class="nudge-btn" onclick="shiftAllCues(0.1)" title="Shift all cues +100ms">+100ms</button>
-            <button type="button" class="nudge-btn" onclick="shiftAllCues(0.5)" title="Shift all cues +500ms">+500ms</button>
+        <!-- Active Cue Focus Strip -->
+        <div class="timing-studio-card">
+          <div class="live-cue-stage">
+            <span id="live-cue-tag" class="cue-tag live-cue-tag">[--:--.--]</span>
+            <div id="live-cue-text" class="live-cue-text">Scrub waveform or pick a cue to sync</div>
+            <div class="live-cue-nav">
+              <button type="button" id="prev-cue-btn" class="mini-nav-btn" onclick="stepCue(-1)" title="Previous cue (W / ↑)" aria-label="Previous cue" disabled>
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+              </button>
+              <button type="button" id="next-cue-btn" class="mini-nav-btn" onclick="stepCue(1)" title="Next cue (S / ↓)" aria-label="Next cue" disabled>
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+              </button>
+            </div>
           </div>
         </div>
 
-        <!-- Anchored Shortcuts Footer -->
-        <div class="shortcuts-footer">
-          <div style="font-size: 0.72rem; color: var(--text-muted); font-weight: 600; letter-spacing: 0.05em; margin-bottom: 8px;">KEYBOARD SHORTCUTS</div>
-          <div class="shortcut-deck">
-            <div><kbd>Space</kbd> Play / Pause</div>
-            <div><kbd>B</kbd> Toggle Library</div>
-            <div><kbd>W</kbd>/<kbd>S</kbd> <kbd>&uarr;</kbd>/<kbd>&darr;</kbd> Prev / Next</div>
-            <div><kbd>A</kbd>/<kbd>D</kbd> &plusmn;50ms</div>
-            <div><kbd>Shift</kbd>+<kbd>A</kbd>/<kbd>D</kbd> &plusmn;200ms</div>
-            <div><kbd>R</kbd> Stamp Time</div>
-            <div><kbd>Ctrl</kbd>+<kbd>S</kbd> Save LRC</div>
-          </div>
+        <!-- Minimal Inline Shortcuts Strip -->
+        <div class="shortcuts-strip" aria-label="Keyboard shortcuts">
+          <span><kbd>Drag</kbd> Scrub</span>
+          <span><kbd>Space</kbd> Play</span>
+          <span><kbd>Q</kbd> Play Line</span>
+          <span><kbd>W</kbd>/<kbd>S</kbd> <kbd>&uarr;</kbd>/<kbd>&darr;</kbd> Line</span>
+          <span><kbd>A</kbd>/<kbd>D</kbd> <kbd>&larr;</kbd>/<kbd>&rarr;</kbd> &plusmn;5s</span>
+          <span><kbd>R</kbd> Stamp</span>
+          <span><kbd>E</kbd> Toggle Edit</span>
+          <span><kbd>B</kbd> Toggle Library</span>
+          <span><kbd>Ctrl+S</kbd> Save</span>
         </div>
       </section>
 
       <!-- Right Panel: Interactive Lyric Cue Timeline -->
-      <section class="glass-panel cues-panel">
+      <section class="glass-panel cues-panel" id="cues-panel">
         <div class="section-header" style="margin-bottom: 12px;">
           <div class="section-title" style="font-size: 0.96rem;">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
             Interactive Lyric Cues
           </div>
-          <button id="save-lrc-btn" class="btn btn-primary" onclick="saveLrc()" disabled>
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
-            Save to .lyrics_db
-          </button>
+          <div class="cues-header-actions">
+            <div class="cues-mode-switch" role="group" aria-label="Lyrics interaction mode">
+              <button type="button" id="mode-sync-btn" class="cues-mode-pill active" onclick="setLyricsMode('sync')" title="Sync & playback mode (click any line to seek)">Sync</button>
+              <button type="button" id="mode-edit-btn" class="cues-mode-pill" onclick="setLyricsMode('edit')" title="Toggle Edit / Sync mode (Shortcut: E)">Edit</button>
+              <button type="button" id="mode-raw-btn" class="cues-mode-pill cues-mode-pill-raw" onclick="setLyricsMode('raw')" title="Inspect raw ASR model word-level log output" style="display: none;">RAW</button>
+            </div>
+            <button id="save-lrc-btn" class="btn btn-primary" onclick="saveLrc()" disabled>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+              Save to .lyrics_db
+            </button>
+          </div>
+        </div>
+
+        <!-- Contextual Edit Mode Toolbar (visible only in Edit mode) -->
+        <div id="cues-edit-bar" class="cues-edit-bar" style="display: none;">
+          <div class="cues-edit-bar-left">
+            <button type="button" class="edit-bar-btn edit-bar-btn-accent" onclick="addLineAtPlayhead()" title="Insert a new lyric line at the current waveform playhead">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              Line at Playhead
+            </button>
+            <button type="button" id="bulk-toggle-btn" class="edit-bar-btn" onclick="toggleBulkEditor()" title="Paste or edit full lyrics / raw LRC text">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+              Raw / Paste
+            </button>
+            <button type="button" class="edit-bar-btn" onclick="sortCuesByTime()" title="Sort all lines chronologically by timestamp">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5h10M11 9h7M11 13h4"/><path d="M3 17l3 3 3-3M6 18V4"/></svg>
+              Sort
+            </button>
+          </div>
+          <span class="edit-bar-hint"><kbd>Enter</kbd> new line &middot; <kbd>Esc</kbd> done</span>
+        </div>
+
+        <!-- Inline Raw / Bulk Paste Drawer (Edit Mode) -->
+        <div id="bulk-editor-panel" class="bulk-editor-panel" style="display: none;">
+          <textarea
+            id="bulk-lyrics-textarea"
+            class="bulk-lyrics-textarea"
+            spellcheck="false"
+            placeholder="Paste plain lyrics (one line per cue) or standard [mm:ss.xx] LRC lines..."
+          ></textarea>
+          <div class="bulk-editor-footer">
+            <span class="bulk-editor-hint">Supports both plain lyrics and <code>[mm:ss.xx]</code> LRC format.</span>
+            <div class="bulk-editor-actions">
+              <button type="button" class="btn btn-secondary" style="padding: 5px 11px; font-size: 0.76rem;" onclick="toggleBulkEditor(false)">Cancel</button>
+              <button type="button" class="btn btn-primary" style="padding: 5px 13px; font-size: 0.76rem;" onclick="applyBulkLyrics()">Apply Lines</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- ASR Raw Model Output Inspector (visible only in RAW mode when logs exist) -->
+        <div id="asr-raw-panel" class="asr-raw-panel" style="display: none;">
+          <div class="asr-raw-toolbar">
+            <div id="asr-raw-model-pills" class="asr-raw-model-pills" role="group" aria-label="ASR models"></div>
+            <div class="asr-raw-actions">
+              <span id="asr-raw-run-meta" class="asr-raw-run-meta"></span>
+              <button type="button" id="asr-copy-raw-btn" class="edit-bar-btn" onclick="copyActiveAsrRaw()" title="Copy raw timestamped output to clipboard">Copy</button>
+              <button type="button" class="edit-bar-btn edit-bar-btn-accent" onclick="loadAsrRawIntoEditor()" title="Replace editor lines with these raw ASR chunks in Edit mode">Use as Lyrics</button>
+            </div>
+          </div>
+          <div id="asr-raw-list" class="asr-raw-list"></div>
         </div>
 
         <div id="cues-container" class="cue-timeline">
@@ -239,11 +340,26 @@
     let lyricLines = [];
     let activeLineIndex = -1;
     let allSongs = [];
+    let currentSourceFilter = "all";
+    let currentModelFilter = "all";
+    let currentLyricsMode = "sync";
+    let isBulkEditorOpen = false;
+    let asrRawData = null;
+    let selectedAsrModelIdx = 0;
+    let trackLoadSeq = 0;
+    let isAudioReady = false;
+    let isScrubbing = false;
+    let scrubPointerId = null;
+    let scrubStartX = 0;
+    let scrubDidDrag = false;
+    let wasPlayingBeforeScrub = false;
+    let pendingScrubRatio = null;
+    let scrubRafId = null;
+    const WAVEFORM_HEIGHT = 164;
     let currentSortMode = localStorage.getItem("als_editor_sort_mode") || "alpha";
     let currentSortDir = localStorage.getItem("als_editor_sort_dir") || (currentSortMode === "created" ? "desc" : "asc");
     let isSidebarCollapsed = localStorage.getItem("als_editor_sidebar_collapsed") === "true";
-    const PLAYBACK_RATES = [0.75, 1.0, 1.25];
-    let playbackRateIdx = 1;
+    let currentPlaybackRate = 1;
     const urlFolder = new URLSearchParams(window.location.search).get("folder");
     let currentSourceFolder = urlFolder || localStorage.getItem("als_source_folder") || "songs";
     if (urlFolder) {
@@ -255,6 +371,7 @@
       applySidebarState();
       syncSortControlsUI();
       initWaveSurfer();
+      setupWaveformScrubber();
       await loadSongsList();
       setupKeyboardShortcuts();
     });
@@ -267,7 +384,7 @@
       // Re-measure waveform canvas after CSS grid transition
       if (wavesurfer) {
         setTimeout(() => {
-          try { wavesurfer.setOptions({ height: 140 }); } catch (_) {}
+          try { wavesurfer.setOptions({ height: WAVEFORM_HEIGHT }); } catch (_) {}
         }, 260);
       }
     }
@@ -307,27 +424,30 @@
         progressColor: "#8b5cf6",
         cursorColor: "#38bdf8",
         cursorWidth: 2,
-        height: 140,
-        barWidth: 3,
-        barGap: 3,
-        barRadius: 3,
+        height: WAVEFORM_HEIGHT,
+        barWidth: 2,
+        barGap: 1.5,
+        barRadius: 2,
+        normalize: true,
+        interact: false,
         responsive: true,
       });
 
       wavesurfer.on("timeupdate", (currentTime) => {
         document.getElementById("current-time-display").innerText = formatTime(currentTime);
-        highlightActiveCue(currentTime);
       });
 
       wavesurfer.on("ready", () => {
+        isAudioReady = true;
         document.getElementById("duration-time-display").innerText = formatTime(wavesurfer.getDuration());
         document.getElementById("play-pause-btn").disabled = false;
-        document.getElementById("skip-back-btn").disabled = false;
-        document.getElementById("skip-fwd-btn").disabled = false;
-        document.getElementById("speed-btn").disabled = false;
-        wavesurfer.setPlaybackRate(PLAYBACK_RATES[playbackRateIdx]);
+        document.getElementById("speed-1x-btn").disabled = false;
+        document.getElementById("speed-2x-btn").disabled = false;
+        wavesurfer.setPlaybackRate(currentPlaybackRate);
         document.getElementById("editor-status-badge").className = "badge badge-ready";
         document.getElementById("editor-status-badge").innerText = "Audio Ready";
+        renderWaveformCueTicks();
+        updateLiveCuePanel();
       });
 
       wavesurfer.on("play", () => {
@@ -345,11 +465,192 @@
       });
     }
 
+    /**
+     * Attach unified pointer-capture click & drag scrubbing plus live hover timecode
+     * preview on top of the WaveSurfer canvas so users can glide across audio smoothly.
+     */
+    function setupWaveformScrubber() {
+      const stage = document.getElementById("waveform-stage");
+      const hoverLine = document.getElementById("waveform-hover-line");
+      const hoverTip = document.getElementById("waveform-hover-tip");
+      if (!stage || !hoverLine || !hoverTip) return;
+
+      const getRatioFromEvent = (e) => {
+        const rect = stage.getBoundingClientRect();
+        if (!rect.width) return 0;
+        return Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+      };
+
+      const updateHoverOverlay = (ratio, rectWidth) => {
+        const dur = wavesurfer ? wavesurfer.getDuration() : 0;
+        if (!dur || dur <= 0) return;
+        const px = ratio * rectWidth;
+        const clampedTipPx = Math.max(34, Math.min(rectWidth - 34, px));
+        hoverLine.style.left = `${(ratio * 100).toFixed(3)}%`;
+        hoverTip.style.left = `${clampedTipPx.toFixed(1)}px`;
+        hoverTip.innerText = formatTime(ratio * dur);
+        stage.classList.add("is-hovering");
+      };
+
+      const applyRatioSeek = (ratio) => {
+        if (!wavesurfer || !isAudioReady) return;
+        const dur = wavesurfer.getDuration();
+        if (!dur || dur <= 0) return;
+        const targetTime = Math.max(0, Math.min(dur, ratio * dur));
+        wavesurfer.setTime(targetTime);
+        document.getElementById("current-time-display").innerText = formatTime(targetTime);
+      };
+
+      const scheduleSeek = (ratio) => {
+        pendingScrubRatio = ratio;
+        if (scrubRafId !== null) return;
+        scrubRafId = requestAnimationFrame(() => {
+          scrubRafId = null;
+          if (pendingScrubRatio !== null) {
+            const r = pendingScrubRatio;
+            pendingScrubRatio = null;
+            applyRatioSeek(r);
+          }
+        });
+      };
+
+      stage.addEventListener("pointerdown", (e) => {
+        if (e.button !== 0 || !wavesurfer || !isAudioReady) return;
+        const dur = wavesurfer.getDuration();
+        if (!dur || dur <= 0) return;
+
+        e.preventDefault();
+        stage.setPointerCapture(e.pointerId);
+        isScrubbing = true;
+        scrubPointerId = e.pointerId;
+        scrubStartX = e.clientX;
+        scrubDidDrag = false;
+        wasPlayingBeforeScrub = wavesurfer.isPlaying();
+        stage.classList.add("is-scrubbing");
+
+        const rect = stage.getBoundingClientRect();
+        const ratio = getRatioFromEvent(e);
+        updateHoverOverlay(ratio, rect.width);
+        applyRatioSeek(ratio);
+      });
+
+      stage.addEventListener("pointermove", (e) => {
+        if (!wavesurfer || !isAudioReady) return;
+        const rect = stage.getBoundingClientRect();
+        const ratio = getRatioFromEvent(e);
+        updateHoverOverlay(ratio, rect.width);
+
+        if (!isScrubbing || e.pointerId !== scrubPointerId) return;
+        if (!scrubDidDrag && Math.abs(e.clientX - scrubStartX) > 3) {
+          scrubDidDrag = true;
+          // Pause while actively gliding so audio stays glitch-free until pointer release
+          if (wasPlayingBeforeScrub && wavesurfer.isPlaying()) {
+            wavesurfer.pause();
+          }
+        }
+        scheduleSeek(ratio);
+      });
+
+      const finishScrub = (e) => {
+        if (!isScrubbing || e.pointerId !== scrubPointerId) return;
+        try { stage.releasePointerCapture(e.pointerId); } catch (_) {}
+
+        if (scrubRafId !== null) {
+          cancelAnimationFrame(scrubRafId);
+          scrubRafId = null;
+        }
+        const finalRatio = getRatioFromEvent(e);
+        pendingScrubRatio = null;
+        applyRatioSeek(finalRatio);
+
+        isScrubbing = false;
+        scrubPointerId = null;
+        stage.classList.remove("is-scrubbing");
+
+        if (wasPlayingBeforeScrub && wavesurfer && !wavesurfer.isPlaying()) {
+          wavesurfer.play();
+        }
+      };
+
+      stage.addEventListener("pointerup", finishScrub);
+      stage.addEventListener("pointercancel", finishScrub);
+      stage.addEventListener("pointerleave", () => {
+        if (!isScrubbing) {
+          stage.classList.remove("is-hovering");
+        }
+      });
+    }
+
+    /**
+     * Render subtle lyric-cue tick markers along the bottom edge of the waveform
+     * so users can visually scrub directly to vocal entries.
+     */
+    function renderWaveformCueTicks() {
+      const rail = document.getElementById("waveform-cue-ticks");
+      if (!rail) return;
+      const dur = wavesurfer && isAudioReady ? wavesurfer.getDuration() : 0;
+      if (!dur || dur <= 0 || lyricLines.length === 0) {
+        rail.innerHTML = "";
+        return;
+      }
+      rail.innerHTML = lyricLines
+        .map((line, idx) => {
+          const pct = Math.max(0, Math.min(100, (line.time / dur) * 100));
+          const active = idx === activeLineIndex ? "active" : "";
+          return `<span class="wf-cue-tick ${active}" data-idx="${idx}" style="left:${pct.toFixed(3)}%"></span>`;
+        })
+        .join("");
+    }
+
+    function syncActiveWaveformTick() {
+      const rail = document.getElementById("waveform-cue-ticks");
+      if (!rail) return;
+      rail.querySelectorAll(".wf-cue-tick.active").forEach(el => el.classList.remove("active"));
+      if (activeLineIndex >= 0) {
+        const activeTick = rail.querySelector(`.wf-cue-tick[data-idx="${activeLineIndex}"]`);
+        if (activeTick) activeTick.classList.add("active");
+      }
+    }
+
+    function updateLiveCuePanel() {
+      const tagEl = document.getElementById("live-cue-tag");
+      const textEl = document.getElementById("live-cue-text");
+      const prevBtn = document.getElementById("prev-cue-btn");
+      const nextBtn = document.getElementById("next-cue-btn");
+      if (!tagEl || !textEl) return;
+
+      const hasCues = lyricLines.length > 0;
+      const cue = activeLineIndex >= 0 ? lyricLines[activeLineIndex] : null;
+      if (cue) {
+        tagEl.innerText = formatLrcTag(cue.time);
+        const trimmed = (cue.text || "").trim();
+        textEl.innerText = trimmed || "Instrumental pause";
+        textEl.classList.toggle("is-muted", !trimmed);
+      } else {
+        tagEl.innerText = "[--:--.--]";
+        textEl.innerText = hasCues ? "Scrub waveform or pick a cue to sync" : "No LRC cues loaded";
+        textEl.classList.add("is-muted");
+      }
+
+      if (prevBtn) prevBtn.disabled = !hasCues || activeLineIndex <= 0;
+      if (nextBtn) nextBtn.disabled = !hasCues || activeLineIndex >= lyricLines.length - 1;
+    }
+
+    function stepCue(delta) {
+      if (lyricLines.length === 0) return;
+      const nextIdx = activeLineIndex === -1
+        ? 0
+        : Math.max(0, Math.min(lyricLines.length - 1, activeLineIndex + delta));
+      selectCue(nextIdx, false, true);
+    }
+
     async function loadSongsList() {
       try {
         const res = await fetch(`/api/songs?folder=${encodeURIComponent(currentSourceFolder)}`);
         allSongs = await res.json();
-        document.getElementById("track-count-badge").innerText = `${allSongs.length}`;
+        currentSourceFilter = "all";
+        currentModelFilter = "all";
+        renderFilterChips();
         const ordered = applyFiltersAndSort();
 
         // Auto-select and preload the first track with LRC in the current sort order
@@ -365,14 +666,18 @@
     function syncSortControlsUI() {
       const alphaBtn = document.getElementById("sort-btn-alpha");
       const createdBtn = document.getElementById("sort-btn-created");
+      const scoreBtn = document.getElementById("sort-btn-score");
       const dirBtn = document.getElementById("sort-dir-btn");
       if (alphaBtn) alphaBtn.classList.toggle("active", currentSortMode === "alpha");
       if (createdBtn) createdBtn.classList.toggle("active", currentSortMode === "created");
+      if (scoreBtn) scoreBtn.classList.toggle("active", currentSortMode === "score");
       if (dirBtn) {
         dirBtn.classList.toggle("desc", currentSortDir === "desc");
         const dirLabel = currentSortMode === "created"
           ? (currentSortDir === "desc" ? "Newest first" : "Oldest first")
-          : (currentSortDir === "asc" ? "A → Z" : "Z → A");
+          : currentSortMode === "score"
+            ? (currentSortDir === "asc" ? "Lowest score first" : "Highest score first")
+            : (currentSortDir === "asc" ? "A → Z" : "Z → A");
         dirBtn.title = `Sort direction: ${dirLabel} (click to reverse)`;
       }
     }
@@ -414,8 +719,195 @@
           }
           return alphaCmp;
         }
+
+        if (currentSortMode === "score") {
+          const hasA = typeof a.lrc_score === "number" && Number.isFinite(a.lrc_score);
+          const hasB = typeof b.lrc_score === "number" && Number.isFinite(b.lrc_score);
+          // Keep non-scored tracks (providers / missing) at the bottom so ASR outliers surface first
+          if (hasA !== hasB) return hasA ? -1 : 1;
+          if (hasA && hasB && a.lrc_score !== b.lrc_score) {
+            return (a.lrc_score - b.lrc_score) * dir;
+          }
+          return alphaCmp;
+        }
+
         return alphaCmp * dir;
       });
+    }
+
+    /**
+     * Resolve a track's canonical filter bucket for the Track Library quick-filter rail.
+     * @param {Object} song - Song metadata returned by /api/songs.
+     * @returns {string} Bucket key (asr | missing | manual | lrclib | netease | musixmatch | legacy).
+     */
+    function getSourceBucket(song) {
+      if (!song || !song.has_lrc) return "missing";
+      const src = (song.lrc_source || "").toLowerCase();
+      if (src === "asr") return "asr";
+      if (src === "manual") return "manual";
+      if (src === "lrclib_synced") return "lrclib";
+      if (src === "netease_synced") return "netease";
+      if (src === "musixmatch_synced") return "musixmatch";
+      return "legacy";
+    }
+
+    function getCompactModelName(rawModel) {
+      if (!rawModel) return "";
+      return rawModel
+        .split("/")
+        .pop()
+        .replace(/^whisper-/i, "")
+        .replace(/^qwen3-asr-/i, "qwen-");
+    }
+
+    function setSourceFilter(bucket) {
+      if (currentSourceFilter === bucket && bucket !== "all") {
+        currentSourceFilter = "all";
+        currentModelFilter = "all";
+      } else {
+        currentSourceFilter = bucket;
+        if (bucket !== "asr") {
+          currentModelFilter = "all";
+        }
+      }
+      renderFilterChips();
+      applyFiltersAndSort();
+    }
+
+    function setModelFilter(modelKey) {
+      currentModelFilter = currentModelFilter === modelKey && modelKey !== "all" ? "all" : modelKey;
+      renderFilterChips();
+      applyFiltersAndSort();
+    }
+
+    function onSearchInput() {
+      const input = document.getElementById("track-search-input");
+      const clearBtn = document.getElementById("track-search-clear");
+      if (clearBtn) {
+        clearBtn.style.display = input && input.value.length > 0 ? "inline-flex" : "none";
+      }
+      applyFiltersAndSort();
+    }
+
+    function clearSearchInput() {
+      const input = document.getElementById("track-search-input");
+      if (input) {
+        input.value = "";
+        input.focus();
+      }
+      onSearchInput();
+    }
+
+    function resetAllFilters() {
+      currentSourceFilter = "all";
+      currentModelFilter = "all";
+      const input = document.getElementById("track-search-input");
+      if (input) input.value = "";
+      const clearBtn = document.getElementById("track-search-clear");
+      if (clearBtn) clearBtn.style.display = "none";
+      renderFilterChips();
+      applyFiltersAndSort();
+    }
+
+    /**
+     * Dynamically render source filter pills (hiding zero-count buckets) and
+     * an optional ASR model sub-rail when filtering ASR tracks across multiple models.
+     */
+    function renderFilterChips() {
+      const sourceBar = document.getElementById("source-filter-bar");
+      const modelBar = document.getElementById("model-filter-bar");
+      if (!sourceBar || !modelBar) return;
+
+      const counts = {
+        all: allSongs.length,
+        asr: 0,
+        missing: 0,
+        manual: 0,
+        lrclib: 0,
+        netease: 0,
+        musixmatch: 0,
+        legacy: 0,
+      };
+      const asrModelCounts = new Map();
+
+      allSongs.forEach(s => {
+        const bucket = getSourceBucket(s);
+        counts[bucket] = (counts[bucket] || 0) + 1;
+        if (bucket === "asr" && s.lrc_model) {
+          const compact = getCompactModelName(s.lrc_model);
+          if (compact) {
+            asrModelCounts.set(compact, (asrModelCounts.get(compact) || 0) + 1);
+          }
+        }
+      });
+
+      const defs = [
+        { key: "all", label: "All", tone: "tone-all" },
+        { key: "asr", label: "ASR", tone: "tone-asr" },
+        { key: "missing", label: "Missing", tone: "tone-missing" },
+        { key: "manual", label: "Manual", tone: "tone-manual" },
+        { key: "lrclib", label: "LRCLIB", tone: "tone-lrclib" },
+        { key: "netease", label: "NetEase", tone: "tone-netease" },
+        { key: "musixmatch", label: "MXM", tone: "tone-musixmatch" },
+        { key: "legacy", label: "DB", tone: "tone-legacy" },
+      ];
+
+      sourceBar.innerHTML = defs
+        .filter(d => d.key === "all" || counts[d.key] > 0 || currentSourceFilter === d.key)
+        .map(d => {
+          const active = currentSourceFilter === d.key ? "active" : "";
+          return `
+            <button
+              type="button"
+              class="filter-chip ${d.tone} ${active}"
+              onclick="setSourceFilter('${d.key}')"
+              aria-pressed="${currentSourceFilter === d.key}"
+              title="Filter by ${d.label} (${counts[d.key]})"
+            >
+              <span>${d.label}</span>
+              <span class="filter-chip-count">${counts[d.key]}</span>
+            </button>
+          `;
+        })
+        .join("");
+
+      // Contextual ASR model sub-filter (visible only when ASR is selected and >1 model exists)
+      const models = Array.from(asrModelCounts.entries()).sort((a, b) => b[1] - a[1]);
+      if (currentSourceFilter === "asr" && models.length > 1) {
+        modelBar.style.display = "flex";
+        const allModelBtn = `
+          <button
+            type="button"
+            class="filter-chip filter-model-chip tone-asr ${currentModelFilter === "all" ? "active" : ""}"
+            onclick="setModelFilter('all')"
+            aria-pressed="${currentModelFilter === "all"}"
+          >
+            <span>All models</span>
+          </button>
+        `;
+        const modelBtns = models
+          .map(([model, count]) => {
+            const active = currentModelFilter === model ? "active" : "";
+            return `
+              <button
+                type="button"
+                class="filter-chip filter-model-chip tone-asr ${active}"
+                data-model="${escapeHtml(model)}"
+                onclick="setModelFilter(this.dataset.model)"
+                aria-pressed="${currentModelFilter === model}"
+                title="ASR model: ${escapeHtml(model)} (${count})"
+              >
+                <span>${escapeHtml(model)}</span>
+                <span class="filter-chip-count">${count}</span>
+              </button>
+            `;
+          })
+          .join("");
+        modelBar.innerHTML = allModelBtn + modelBtns;
+      } else {
+        modelBar.style.display = "none";
+        modelBar.innerHTML = "";
+      }
     }
 
     function describeProvenance(song) {
@@ -431,7 +923,7 @@
       const src = (song.lrc_source || "").toLowerCase();
       const rawModel = song.lrc_model || "";
       const shortModel = rawModel ? rawModel.split("/").pop() : "";
-      const scoreSuffix = typeof song.lrc_score === "number" ? ` · Score ${song.lrc_score}` : "";
+      const scoreSuffix = typeof song.lrc_score === "number" ? ` · Confidence ${Math.round(song.lrc_score)}%` : "";
 
       if (src === "lrclib_synced") {
         return { cls: "source-lrclib", shortLabel: "LRCLIB", fullLabel: "LRCLIB", tooltip: "Synced lyrics retrieved from LRCLIB", searchText: "lrclib lrcget provider" };
@@ -478,21 +970,42 @@
       badge.innerText = p.fullLabel;
       badge.title = p.tooltip;
       badge.style.display = "inline-flex";
+      badge.classList.remove("is-clickable");
+      badge.onclick = null;
     }
 
     function applyFiltersAndSort() {
       const input = document.getElementById("track-search-input");
       const q = (input ? input.value : "").toLowerCase().trim();
-      const filtered = q
-        ? allSongs.filter(s => {
-            const name = (s.title || s.filename || "").toLowerCase();
-            const artist = (s.artist || "").toLowerCase();
-            const prov = describeProvenance(s).searchText;
-            return name.includes(q) || artist.includes(q) || prov.includes(q);
-          })
-        : allSongs;
+      const filtered = allSongs.filter(s => {
+        if (currentSourceFilter !== "all" && getSourceBucket(s) !== currentSourceFilter) {
+          return false;
+        }
+        if (currentSourceFilter === "asr" && currentModelFilter !== "all") {
+          if (getCompactModelName(s.lrc_model) !== currentModelFilter) {
+            return false;
+          }
+        }
+        if (q) {
+          const name = (s.title || s.filename || "").toLowerCase();
+          const artist = (s.artist || "").toLowerCase();
+          const prov = describeProvenance(s).searchText;
+          return name.includes(q) || artist.includes(q) || prov.includes(q);
+        }
+        return true;
+      });
+
+      const countBadge = document.getElementById("track-count-badge");
+      const isFiltered = currentSourceFilter !== "all" || currentModelFilter !== "all" || q.length > 0;
+      if (countBadge) {
+        countBadge.innerText = isFiltered ? `${filtered.length} / ${allSongs.length}` : `${allSongs.length}`;
+        countBadge.title = isFiltered
+          ? `Showing ${filtered.length} of ${allSongs.length} tracks`
+          : `${allSongs.length} tracks loaded`;
+      }
+
       const ordered = sortSongs(filtered);
-      renderTrackList(ordered);
+      renderTrackList(ordered, isFiltered);
       return ordered;
     }
 
@@ -506,11 +1019,34 @@
       return `${mon} ${day} ${hh}:${mm}`;
     }
 
-    function renderTrackList(songs) {
+    function renderScoreTag(score) {
+      if (typeof score !== "number" || !Number.isFinite(score)) return "";
+      const isPercent = score >= 0 && score <= 100;
+      const rounded = Math.round(score);
+      const tone = isPercent
+        ? (score < 50 ? "score-bad" : score < 75 ? "score-warn" : "score-good")
+        : (rounded < 0 ? "score-bad" : rounded < 25 ? "score-warn" : "score-good");
+      const label = isPercent ? `${rounded}%` : `${rounded > 0 ? "+" : ""}${rounded}`;
+      const tip = isPercent
+        ? `ASR alignment confidence: ${score.toFixed(1)}% (0-100% scale)`
+        : `Legacy unnormalized ASR score: ${score}`;
+      return `<span class="track-score ${tone}" title="${tip}">${label}</span>`;
+    }
+
+    function renderTrackList(songs, isFiltered = false) {
       const list = document.getElementById("track-list");
       list.innerHTML = "";
       if (songs.length === 0) {
-        list.innerHTML = `<div style="text-align: center; color: var(--text-muted); padding: 30px 10px; font-size: 0.82rem;">No audio tracks found in this folder.</div>`;
+        if (isFiltered && allSongs.length > 0) {
+          list.innerHTML = `
+            <div class="track-empty-state">
+              <div>No tracks match the active filters.</div>
+              <button type="button" class="btn btn-secondary track-reset-btn" onclick="resetAllFilters()">Reset filters</button>
+            </div>
+          `;
+        } else {
+          list.innerHTML = `<div style="text-align: center; color: var(--text-muted); padding: 30px 10px; font-size: 0.82rem;">No audio tracks found in this folder.</div>`;
+        }
         return;
       }
 
@@ -522,6 +1058,7 @@
         item.id = `track-item-${escapeId(base)}`;
         item.onclick = () => selectTrack(s);
         const dateLabel = showDate && s.lrc_created_at ? formatShortDate(s.lrc_created_at) : "";
+        const scoreHtml = !showDate ? renderScoreTag(s.lrc_score) : "";
         const prov = describeProvenance(s);
 
         item.innerHTML = `
@@ -538,7 +1075,7 @@
             <div class="track-artist">
               ${escapeHtml(s.artist || "Unknown Artist")} ${s.duration ? '· ' + formatTime(s.duration) : ''}
             </div>
-            ${dateLabel ? `<span class="track-date" title="LRC created: ${new Date(s.lrc_created_at * 1000).toLocaleString()}">${dateLabel}</span>` : ''}
+            ${dateLabel ? `<span class="track-date" title="LRC created: ${new Date(s.lrc_created_at * 1000).toLocaleString()}">${dateLabel}</span>` : scoreHtml}
           </div>
         `;
         list.appendChild(item);
@@ -552,6 +1089,16 @@
     async function selectTrack(song) {
       const base = song.filename.replace(/\.[^/.]+$/, "");
       currentTrackBase = base;
+      const loadId = ++trackLoadSeq;
+
+      // Reset ASR raw inspector until log lookup resolves for the new track
+      asrRawData = null;
+      selectedAsrModelIdx = 0;
+      const rawBtn = document.getElementById("mode-raw-btn");
+      if (rawBtn) rawBtn.style.display = "none";
+      if (currentLyricsMode === "raw") {
+        setLyricsMode("sync");
+      }
 
       // Update active highlight in track library
       document.querySelectorAll(".track-item").forEach(el => el.classList.remove("active"));
@@ -561,22 +1108,59 @@
       document.getElementById("active-track-artist").innerText = song.artist || "Unknown Artist";
       document.getElementById("active-track-name").innerText = song.title || base;
       updateActiveSourceBadge(song);
+      const purgeBtn = document.getElementById("purge-track-btn");
+      if (purgeBtn) purgeBtn.disabled = false;
       document.getElementById("editor-status-badge").className = "badge badge-download";
       document.getElementById("editor-status-badge").innerText = "Loading Audio...";
+      isAudioReady = false;
       activeLineIndex = -1;
+      if (isBulkEditorOpen) toggleBulkEditor(false);
+      document.getElementById("current-time-display").innerText = "00:00.00";
+      document.getElementById("duration-time-display").innerText = "00:00.00";
+      const ticksRail = document.getElementById("waveform-cue-ticks");
+      if (ticksRail) ticksRail.innerHTML = "";
+      updateLiveCuePanel();
 
       // Load Audio into Wavesurfer
       wavesurfer.load(`/api/songs/stream/${encodeURIComponent(song.filename)}?folder=${encodeURIComponent(currentSourceFolder)}`);
 
-      // Load LRC Cues
+      // Load LRC Cues and probe for ASR raw logs in parallel
+      const lrcPromise = fetch(`/api/lyrics/${encodeURIComponent(base)}?folder=${encodeURIComponent(currentSourceFolder)}`).then(r => r.json());
+      const rawUrl = `/api/lyrics/${encodeURIComponent(base)}/asr-raw${song.lrc_model ? `?preferred_model=${encodeURIComponent(song.lrc_model)}` : ""}`;
+      const rawPromise = fetch(rawUrl).then(r => (r.ok ? r.json() : null)).catch(() => null);
+
       try {
-        const res = await fetch(`/api/lyrics/${encodeURIComponent(base)}?folder=${encodeURIComponent(currentSourceFolder)}`);
-        const doc = await res.json();
+        const doc = await lrcPromise;
+        if (loadId !== trackLoadSeq) return;
         lyricLines = doc.lines || [];
+        activeLineIndex = lyricLines.length > 0 ? 0 : -1;
         renderCues();
+        renderWaveformCueTicks();
+        updateLiveCuePanel();
         document.getElementById("save-lrc-btn").disabled = !doc.exists && lyricLines.length === 0;
       } catch (e) {
         console.error("Failed to load LRC", e);
+      }
+
+      const rawResp = await rawPromise;
+      if (loadId !== trackLoadSeq) return;
+      if (rawResp && rawResp.available && Array.isArray(rawResp.models) && rawResp.models.length > 0) {
+        asrRawData = rawResp;
+        selectedAsrModelIdx = 0;
+        if (rawBtn) {
+          rawBtn.style.display = "inline-flex";
+          rawBtn.title = `Inspect raw ASR words from .logs/${rawResp.models[0].run_id} (${rawResp.models.length} model${rawResp.models.length > 1 ? "s" : ""})`;
+        }
+        // Make the active track provenance badge clickable as a shortcut into RAW view
+        const srcBadge = document.getElementById("active-track-source-badge");
+        if (srcBadge) {
+          srcBadge.classList.add("is-clickable");
+          srcBadge.title = `${srcBadge.title} — Click to view raw ASR output`;
+          srcBadge.onclick = () => setLyricsMode(currentLyricsMode === "raw" ? "sync" : "raw");
+        }
+        if (currentLyricsMode === "raw") {
+          renderAsrRawPanel();
+        }
       }
     }
 
@@ -592,15 +1176,493 @@
       }
     }
 
+    function setLyricsMode(mode) {
+      let next = mode === "edit" ? "edit" : mode === "raw" ? "raw" : "sync";
+      if (next === "raw" && (!asrRawData || !asrRawData.available)) {
+        next = "sync";
+      }
+      if (next !== "edit" && isBulkEditorOpen) {
+        toggleBulkEditor(false);
+      }
+      currentLyricsMode = next;
+      const panel = document.getElementById("cues-panel");
+      const syncBtn = document.getElementById("mode-sync-btn");
+      const editBtn = document.getElementById("mode-edit-btn");
+      const rawBtn = document.getElementById("mode-raw-btn");
+      const editBar = document.getElementById("cues-edit-bar");
+      const rawPanel = document.getElementById("asr-raw-panel");
+      const cuesContainer = document.getElementById("cues-container");
+
+      if (panel) panel.classList.toggle("is-edit-mode", next === "edit");
+      if (syncBtn) syncBtn.classList.toggle("active", next === "sync");
+      if (editBtn) editBtn.classList.toggle("active", next === "edit");
+      if (rawBtn) rawBtn.classList.toggle("active", next === "raw");
+      if (editBar) editBar.style.display = next === "edit" ? "flex" : "none";
+      if (rawPanel) rawPanel.style.display = next === "raw" ? "flex" : "none";
+      if (cuesContainer) cuesContainer.style.display = next === "raw" || isBulkEditorOpen ? "none" : "flex";
+
+      if (next === "raw") {
+        renderAsrRawPanel();
+      } else {
+        renderCues();
+      }
+    }
+
+    function selectAsrRawModel(idx) {
+      if (!asrRawData || !asrRawData.models || !asrRawData.models[idx]) return;
+      selectedAsrModelIdx = idx;
+      renderAsrRawPanel();
+    }
+
+    function seekToRawSecond(seconds) {
+      if (!wavesurfer || !isAudioReady) return;
+      const dur = wavesurfer.getDuration() || 0;
+      const target = Math.max(0, Math.min(dur, Number(seconds) || 0));
+      wavesurfer.setTime(target);
+      document.getElementById("current-time-display").innerText = formatTime(target);
+    }
+
+    function renderAsrRawPanel() {
+      const pillsEl = document.getElementById("asr-raw-model-pills");
+      const listEl = document.getElementById("asr-raw-list");
+      const metaEl = document.getElementById("asr-raw-run-meta");
+      if (!pillsEl || !listEl || !asrRawData || !asrRawData.models || asrRawData.models.length === 0) return;
+
+      const models = asrRawData.models;
+      const activeModel = models[selectedAsrModelIdx] || models[0];
+
+      pillsEl.innerHTML = models
+        .map((m, idx) => {
+          const compact = getCompactModelName(m.model) || m.model;
+          const isPct = typeof m.score === "number" && m.score >= 0 && m.score <= 100;
+          const scoreLabel = typeof m.score === "number"
+            ? (isPct ? ` · ${Math.round(m.score)}%` : ` · ${m.score > 0 ? "+" : ""}${Math.round(m.score)}`)
+            : "";
+          const star = m.is_winner ? "★ " : "";
+          const active = idx === selectedAsrModelIdx ? "active" : "";
+          return `
+            <button
+              type="button"
+              class="asr-model-pill ${active}"
+              onclick="selectAsrRawModel(${idx})"
+              title="${escapeHtml(m.model)}${typeof m.score === "number" ? (isPct ? ` (Confidence: ${m.score.toFixed(1)}%)` : ` (Score: ${m.score})`) : ""}"
+            >
+              <span>${star}${escapeHtml(compact)}</span>
+              ${scoreLabel ? `<span class="asr-model-pill-score">${scoreLabel}</span>` : ""}
+            </button>
+          `;
+        })
+        .join("");
+
+      if (metaEl) {
+        const totalWords = activeModel.chunks.reduce((acc, c) => acc + (Array.isArray(c.words) ? c.words.length : 0), 0);
+        const unitLabel = totalWords > 0
+          ? `${totalWords} words · ${activeModel.chunks.length} phrases`
+          : `${activeModel.chunks.length} segments`;
+        metaEl.innerText = `${unitLabel} · .logs/${activeModel.run_id}`;
+      }
+
+      listEl.innerHTML = activeModel.chunks
+        .map((chunk, idx) => {
+          const startTag = formatTime(chunk.start);
+          const endTag = typeof chunk.end === "number" ? formatTime(chunk.end) : "--:--.--";
+          const durLabel = typeof chunk.end === "number" && chunk.end >= chunk.start
+            ? `${(chunk.end - chunk.start).toFixed(1)}s`
+            : "";
+          const hasWords = Array.isArray(chunk.words) && chunk.words.length > 0;
+          const bodyHtml = hasWords
+            ? `<div class="asr-word-flow">${chunk.words
+                .map(w => {
+                  const ws = formatTime(w.start);
+                  const we = typeof w.end === "number" ? formatTime(w.end) : ws;
+                  return `<span class="asr-word-chip" onclick="event.stopPropagation(); seekToRawSecond(${w.start})" title="[${ws} → ${we}] Click to seek to this word">${escapeHtml(w.word)}<span class="asr-word-ts">${ws}</span></span>`;
+                })
+                .join("")}</div>`
+            : `<div class="asr-chunk-text">${escapeHtml(chunk.text || "(empty segment)")}</div>`;
+          return `
+            <div class="asr-chunk-card" onclick="seekToRawSecond(${chunk.start})" title="Click to jump audio to ${startTag}">
+              <div class="asr-chunk-header">
+                <span class="asr-chunk-range">[${startTag} &rarr; ${endTag}]</span>
+                <div class="asr-chunk-header-right">
+                  ${durLabel ? `<span class="asr-chunk-dur">${durLabel}</span>` : ""}
+                  <button
+                    type="button"
+                    class="asr-chunk-use-btn"
+                    onclick="event.stopPropagation(); insertRawChunkAsCue(${idx})"
+                    title="Insert this inferred segment into the LRC editor at ${startTag}"
+                  >+ Cue</button>
+                </div>
+              </div>
+              ${bodyHtml}
+            </div>
+          `;
+        })
+        .join("");
+    }
+
+    function insertRawChunkAsCue(chunkIdx) {
+      if (!asrRawData || !asrRawData.models) return;
+      const activeModel = asrRawData.models[selectedAsrModelIdx] || asrRawData.models[0];
+      const chunk = activeModel && activeModel.chunks[chunkIdx];
+      if (!chunk) return;
+
+      const t = Math.round(chunk.start * 100) / 100;
+      let insertAt = lyricLines.findIndex(line => line.time > t);
+      if (insertAt === -1) insertAt = lyricLines.length;
+      lyricLines.splice(insertAt, 0, { time: t, text: (chunk.text || "").trim() });
+      activeLineIndex = insertAt;
+      setLyricsMode("edit");
+      renderWaveformCueTicks();
+      updateLiveCuePanel();
+      refreshSaveButtonState();
+      focusCueInput(insertAt);
+    }
+
+    function loadAsrRawIntoEditor() {
+      if (!asrRawData || !asrRawData.models) return;
+      const activeModel = asrRawData.models[selectedAsrModelIdx] || asrRawData.models[0];
+      if (!activeModel || !activeModel.chunks.length) return;
+      if (lyricLines.length > 0 && !confirm(`Replace current ${lyricLines.length} lines with ${activeModel.chunks.length} raw segments from ${activeModel.model}?`)) {
+        return;
+      }
+      lyricLines = activeModel.chunks
+        .filter(c => (c.text || "").trim().length > 0)
+        .map(c => ({ time: Math.round(c.start * 100) / 100, text: c.text.trim() }));
+      activeLineIndex = lyricLines.length > 0 ? 0 : -1;
+      setLyricsMode("edit");
+      renderWaveformCueTicks();
+      updateLiveCuePanel();
+      refreshSaveButtonState();
+    }
+
+    async function copyActiveAsrRaw() {
+      if (!asrRawData || !asrRawData.models) return;
+      const activeModel = asrRawData.models[selectedAsrModelIdx] || asrRawData.models[0];
+      if (!activeModel) return;
+      const text = activeModel.chunks
+        .map(c => `${formatLrcTag(c.start)} ${c.text}`)
+        .join("\n");
+      try {
+        await navigator.clipboard.writeText(text);
+        const btn = document.getElementById("asr-copy-raw-btn");
+        if (btn) {
+          const prev = btn.innerText;
+          btn.innerText = "Copied!";
+          setTimeout(() => { btn.innerText = prev; }, 1600);
+        }
+      } catch (e) {
+        console.error("Clipboard copy failed", e);
+      }
+    }
+
+    /**
+     * Permanently wipe this track's LRC, canonical .lyrics_db entry, .sources.json
+     * provenance, and per-track ASR logs so it can be cleanly reprocessed from scratch.
+     */
+    async function purgeCurrentTrack() {
+      if (!currentTrackBase) return;
+      const song = allSongs.find(s => s.filename.replace(/\.[^/.]+$/, "") === currentTrackBase);
+      const label = song ? `${song.artist || "Unknown Artist"} - ${song.title || currentTrackBase}` : currentTrackBase;
+
+      const confirmed = confirm(
+        `Delete all lyrics & traceability for "${label}"?\n\n` +
+        `This removes:\n` +
+        `• lyrics/${currentTrackBase}.lrc\n` +
+        `• Canonical .lyrics_db entry & provenance (.sources.json)\n` +
+        `• Per-track ASR logs under .logs/\n\n` +
+        `Your original audio file is NOT touched. You can reprocess this track cleanly on Page 1.`
+      );
+      if (!confirmed) return;
+
+      const purgeBtn = document.getElementById("purge-track-btn");
+      if (purgeBtn) purgeBtn.disabled = true;
+
+      try {
+        const res = await fetch(
+          `/api/lyrics/${encodeURIComponent(currentTrackBase)}/traceability?folder=${encodeURIComponent(currentSourceFolder)}`,
+          { method: "DELETE" }
+        );
+        if (!res.ok) {
+          const detail = await res.text();
+          alert(`Failed to purge track traceability (${res.status}): ${detail}`);
+          return;
+        }
+        const report = await res.json();
+
+        lyricLines = [];
+        activeLineIndex = -1;
+        asrRawData = null;
+        selectedAsrModelIdx = 0;
+
+        const rawBtn = document.getElementById("mode-raw-btn");
+        if (rawBtn) rawBtn.style.display = "none";
+        if (currentLyricsMode === "raw") setLyricsMode("sync");
+        if (isBulkEditorOpen) toggleBulkEditor(false);
+
+        if (song) {
+          song.has_lrc = false;
+          song.lrc_source = null;
+          song.lrc_model = null;
+          song.lrc_score = null;
+          song.lrc_created_at = null;
+          updateActiveSourceBadge(song);
+        }
+
+        renderCues();
+        renderWaveformCueTicks();
+        updateLiveCuePanel();
+        refreshSaveButtonState();
+        renderFilterChips();
+        applyFiltersAndSort();
+
+        const badge = document.getElementById("editor-status-badge");
+        if (badge) {
+          const clearedTotal = (report.deleted_files || []).length + (report.cleared_logs_count || 0);
+          badge.className = "badge badge-download";
+          badge.innerText = `Track Reset (${clearedTotal} removed)`;
+          setTimeout(() => {
+            if (isAudioReady) {
+              badge.className = "badge badge-ready";
+              badge.innerText = "Audio Ready";
+            }
+          }, 3000);
+        }
+      } catch (e) {
+        console.error("Track purge failed", e);
+        alert("Failed to contact server while purging track traceability.");
+      } finally {
+        if (purgeBtn) purgeBtn.disabled = !currentTrackBase;
+      }
+    }
+
+    function refreshSaveButtonState() {
+      const saveBtn = document.getElementById("save-lrc-btn");
+      if (saveBtn) {
+        saveBtn.disabled = !currentTrackBase || lyricLines.length === 0;
+      }
+    }
+
+    function focusCueInput(idx) {
+      requestAnimationFrame(() => {
+        const input = document.getElementById(`cue-input-${idx}`);
+        if (input) {
+          input.focus();
+          const len = input.value.length;
+          try { input.setSelectionRange(len, len); } catch (_) {}
+          const card = document.getElementById(`cue-${idx}`);
+          if (card) card.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+      });
+    }
+
+    /**
+     * Insert a new lyric line immediately after `idx` using the midpoint timestamp
+     * to the following cue (or +2s after the final cue).
+     */
+    function insertLineAfter(idx) {
+      if (currentLyricsMode !== "edit") setLyricsMode("edit");
+      const dur = wavesurfer && isAudioReady ? wavesurfer.getDuration() : 0;
+      let newTime = 0;
+      if (lyricLines.length > 0 && idx >= 0 && idx < lyricLines.length) {
+        const curTime = lyricLines[idx].time;
+        if (idx + 1 < lyricLines.length) {
+          newTime = Math.round(((curTime + lyricLines[idx + 1].time) / 2) * 100) / 100;
+        } else {
+          const playhead = wavesurfer && isAudioReady ? wavesurfer.getCurrentTime() : 0;
+          const candidate = playhead > curTime + 0.25 ? playhead : curTime + 2.0;
+          newTime = Math.round((dur > 0 ? Math.min(dur, candidate) : candidate) * 100) / 100;
+        }
+      }
+      const insertAt = Math.min(lyricLines.length, idx + 1);
+      lyricLines.splice(insertAt, 0, { time: newTime, text: "" });
+      activeLineIndex = insertAt;
+      renderCues();
+      renderWaveformCueTicks();
+      updateLiveCuePanel();
+      refreshSaveButtonState();
+      focusCueInput(insertAt);
+    }
+
+    /**
+     * Insert a brand-new lyric line at the current waveform playhead in chronological order.
+     */
+    function addLineAtPlayhead() {
+      if (currentLyricsMode !== "edit") setLyricsMode("edit");
+      if (isBulkEditorOpen) toggleBulkEditor(false);
+      const t = wavesurfer && isAudioReady ? Math.round(wavesurfer.getCurrentTime() * 100) / 100 : 0;
+      let insertAt = lyricLines.findIndex(line => line.time > t);
+      if (insertAt === -1) insertAt = lyricLines.length;
+      lyricLines.splice(insertAt, 0, { time: t, text: "" });
+      activeLineIndex = insertAt;
+      renderCues();
+      renderWaveformCueTicks();
+      updateLiveCuePanel();
+      refreshSaveButtonState();
+      focusCueInput(insertAt);
+    }
+
+    function deleteLine(idx) {
+      if (idx < 0 || idx >= lyricLines.length) return;
+      lyricLines.splice(idx, 1);
+      if (lyricLines.length === 0) {
+        activeLineIndex = -1;
+      } else {
+        activeLineIndex = Math.min(idx, lyricLines.length - 1);
+      }
+      renderCues();
+      renderWaveformCueTicks();
+      updateLiveCuePanel();
+      refreshSaveButtonState();
+    }
+
+    function sortCuesByTime() {
+      if (lyricLines.length < 2) return;
+      const activeRef = activeLineIndex >= 0 ? lyricLines[activeLineIndex] : null;
+      lyricLines.sort((a, b) => a.time - b.time);
+      if (activeRef) {
+        activeLineIndex = lyricLines.indexOf(activeRef);
+      }
+      renderCues();
+      renderWaveformCueTicks();
+      updateLiveCuePanel();
+    }
+
+    function handleCueInputKeydown(event, idx) {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        insertLineAfter(idx);
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        event.target.blur();
+      } else if (event.key === "Backspace" && event.target.value === "" && lyricLines.length > 0) {
+        event.preventDefault();
+        const prevIdx = Math.max(0, idx - 1);
+        deleteLine(idx);
+        if (lyricLines.length > 0) {
+          focusCueInput(Math.min(prevIdx, lyricLines.length - 1));
+        }
+      }
+    }
+
+    function toggleBulkEditor(forceState) {
+      const next = typeof forceState === "boolean" ? forceState : !isBulkEditorOpen;
+      if (next && currentLyricsMode !== "edit") {
+        currentLyricsMode = "edit";
+        const panel = document.getElementById("cues-panel");
+        const syncBtn = document.getElementById("mode-sync-btn");
+        const editBtn = document.getElementById("mode-edit-btn");
+        const editBar = document.getElementById("cues-edit-bar");
+        if (panel) panel.classList.add("is-edit-mode");
+        if (syncBtn) syncBtn.classList.remove("active");
+        if (editBtn) editBtn.classList.add("active");
+        if (editBar) editBar.style.display = "flex";
+      }
+
+      isBulkEditorOpen = next;
+      const bulkPanel = document.getElementById("bulk-editor-panel");
+      const cuesContainer = document.getElementById("cues-container");
+      const bulkBtn = document.getElementById("bulk-toggle-btn");
+      const textarea = document.getElementById("bulk-lyrics-textarea");
+
+      if (bulkPanel) bulkPanel.style.display = next ? "flex" : "none";
+      if (cuesContainer) cuesContainer.style.display = next ? "none" : "flex";
+      if (bulkBtn) bulkBtn.classList.toggle("active", next);
+
+      if (next && textarea) {
+        textarea.value = lyricLines.map(line => `${formatLrcTag(line.time)} ${line.text}`).join("\n");
+        textarea.focus();
+      }
+    }
+
+    /**
+     * Parse raw text containing either standard `[mm:ss.xx]` LRC lines, plain lyrics,
+     * or a mix of both into synchronized cue entries.
+     */
+    function applyBulkLyrics() {
+      const textarea = document.getElementById("bulk-lyrics-textarea");
+      if (!textarea) return;
+      const rawLines = textarea.value.replace(/\r\n/g, "\n").split("\n");
+      const tsRe = /\[(\d{1,3}):(\d{1,2}(?:\.\d{1,3})?)\]/g;
+      const parsed = [];
+
+      rawLines.forEach(raw => {
+        const trimmed = raw.trim();
+        if (!trimmed) return;
+        // Skip LRC metadata headers like [ar:...], [ti:...], [al:...]
+        if (/^\[[a-z]{2,}:.*\]$/i.test(trimmed)) return;
+
+        const matches = [...trimmed.matchAll(tsRe)];
+        if (matches.length > 0) {
+          const text = trimmed.replace(tsRe, "").trim();
+          matches.forEach(m => {
+            const sec = Math.round((parseInt(m[1], 10) * 60 + parseFloat(m[2])) * 100) / 100;
+            parsed.push({ time: sec, text, hasTime: true });
+          });
+        } else {
+          parsed.push({ time: null, text: trimmed, hasTime: false });
+        }
+      });
+
+      const dur = wavesurfer && isAudioReady ? wavesurfer.getDuration() : 0;
+      const anyTimed = parsed.some(p => p.hasTime);
+
+      if (!anyTimed && parsed.length > 0) {
+        // Distribute plain lyrics cleanly across track duration so user can stamp/nudge effortlessly
+        const startT = dur > 15 ? 5.0 : 0.0;
+        const endT = dur > startT + 10 ? dur - 5.0 : startT + Math.max(parsed.length - 1, 1) * 3.0;
+        const step = parsed.length > 1 ? (endT - startT) / (parsed.length - 1) : 0;
+        parsed.forEach((p, i) => {
+          p.time = Math.round((startT + i * step) * 100) / 100;
+        });
+      } else if (anyTimed) {
+        // Interpolate any untimed lines cleanly between surrounding timed anchors
+        for (let i = 0; i < parsed.length; i++) {
+          if (parsed[i].hasTime) continue;
+          let prevIdx = i - 1;
+          while (prevIdx >= 0 && !parsed[prevIdx].hasTime) prevIdx--;
+          let nextIdx = i + 1;
+          while (nextIdx < parsed.length && !parsed[nextIdx].hasTime) nextIdx++;
+
+          if (prevIdx >= 0 && nextIdx < parsed.length) {
+            const span = nextIdx - prevIdx;
+            const frac = (i - prevIdx) / span;
+            parsed[i].time = Math.round((parsed[prevIdx].time + (parsed[nextIdx].time - parsed[prevIdx].time) * frac) * 100) / 100;
+          } else if (prevIdx >= 0) {
+            parsed[i].time = Math.round((parsed[prevIdx].time + (i - prevIdx) * 2.0) * 100) / 100;
+          } else if (nextIdx < parsed.length) {
+            parsed[i].time = Math.max(0, Math.round((parsed[nextIdx].time - (nextIdx - i) * 2.0) * 100) / 100);
+          } else {
+            parsed[i].time = 0;
+          }
+        }
+      }
+
+      lyricLines = parsed
+        .map(p => ({ time: Math.max(0, p.time || 0), text: p.text }))
+        .sort((a, b) => a.time - b.time);
+
+      activeLineIndex = lyricLines.length > 0 ? 0 : -1;
+      toggleBulkEditor(false);
+      renderCues();
+      renderWaveformCueTicks();
+      updateLiveCuePanel();
+      refreshSaveButtonState();
+    }
+
     function renderCues() {
       const container = document.getElementById("cues-container");
       container.innerHTML = "";
       updateCueCounter();
+      const isEdit = currentLyricsMode === "edit";
 
       if (lyricLines.length === 0) {
         container.innerHTML = `
-          <div style="text-align: center; color: var(--text-muted); padding: 50px 20px;">
-            No synchronized LRC lines found for this track. Synchronize it on Page 1 first.
+          <div class="cues-empty-state">
+            <div>No synchronized LRC lines yet for this track.</div>
+            <div class="cues-empty-actions">
+              <button type="button" class="btn btn-primary" style="padding: 7px 13px; font-size: 0.78rem;" onclick="addLineAtPlayhead()">+ Create First Line</button>
+              <button type="button" class="btn btn-secondary" style="padding: 7px 13px; font-size: 0.78rem;" onclick="toggleBulkEditor(true)">Paste Lyrics</button>
+            </div>
           </div>
         `;
         return;
@@ -610,75 +1672,84 @@
         const isEmpty = !(line.text || "").trim();
         const card = document.createElement("div");
         card.id = `cue-${idx}`;
-        card.className = `cue-card ${idx === activeLineIndex ? 'active' : ''} ${isEmpty ? 'is-empty' : ''}`;
+        card.className = `cue-card ${idx === activeLineIndex ? 'active' : ''} ${isEmpty ? 'is-empty' : ''} ${isEdit ? 'is-editable' : ''}`;
         card.onclick = (e) => {
-          if (!e.target.closest("button") && !e.target.closest("input")) {
-            selectCue(idx, true);
+          if (e.target.closest("button")) return;
+          if (isEdit && e.target.closest("input")) {
+            // In Edit mode, focusing text highlights the cue without abruptly jumping audio
+            if (activeLineIndex !== idx) selectCue(idx, false, false);
+            return;
           }
+          selectCue(idx, true, true);
         };
 
+        const controlsHtml = isEdit
+          ? `
+            <div class="cue-controls cue-edit-controls">
+              <button type="button" class="cue-icon-btn" onclick="insertLineAfter(${idx})" title="Insert new line below (Enter)" aria-label="Insert line below">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              </button>
+              <button type="button" class="cue-icon-btn cue-icon-danger" onclick="deleteLine(${idx})" title="Delete line" aria-label="Delete line">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+              </button>
+            </div>
+          `
+          : `
+            <div class="cue-controls">
+              <button type="button" class="nudge-btn" onclick="nudgeCue(${idx}, -0.2)" title="-200ms">-200</button>
+              <button type="button" class="nudge-btn" onclick="nudgeCue(${idx}, -0.05)" title="-50ms">-50</button>
+              <button type="button" class="nudge-btn" onclick="nudgeCue(${idx}, 0.05)" title="+50ms">+50</button>
+              <button type="button" class="nudge-btn" onclick="nudgeCue(${idx}, 0.2)" title="+200ms">+200</button>
+            </div>
+          `;
+
         card.innerHTML = `
-          <span class="cue-tag" id="tag-${idx}">${formatLrcTag(line.time)}</span>
+          <span class="cue-tag" id="tag-${idx}" title="${isEdit ? 'Click to seek audio to this line' : ''}">${formatLrcTag(line.time)}</span>
           <input
             type="text"
+            id="cue-input-${idx}"
             class="cue-text"
             value="${escapeHtml(line.text)}"
-            placeholder="Instrumental pause..."
+            placeholder="${isEdit ? 'Type lyric line...' : 'Instrumental pause...'}"
             title="${escapeHtml(line.text)}"
-            oninput="this.title = this.value; this.closest('.cue-card').classList.toggle('is-empty', !this.value.trim())"
-            onchange="updateLineText(${idx}, this.value)"
+            ${isEdit ? "" : 'readonly tabindex="-1"'}
+            oninput="updateLineText(${idx}, this.value); this.title = this.value; this.closest('.cue-card').classList.toggle('is-empty', !this.value.trim())"
+            onkeydown="handleCueInputKeydown(event, ${idx})"
           >
-          <div class="cue-controls">
-            <button class="nudge-btn" onclick="nudgeCue(${idx}, -0.2)" title="-200ms">-200</button>
-            <button class="nudge-btn" onclick="nudgeCue(${idx}, -0.05)" title="-50ms">-50</button>
-            <button class="nudge-btn" onclick="nudgeCue(${idx}, 0.05)" title="+50ms">+50</button>
-            <button class="nudge-btn" onclick="nudgeCue(${idx}, 0.2)" title="+200ms">+200</button>
-          </div>
+          ${controlsHtml}
         `;
         container.appendChild(card);
       });
+
+      if (isEdit) {
+        const appendBtn = document.createElement("button");
+        appendBtn.type = "button";
+        appendBtn.className = "cue-append-btn";
+        appendBtn.onclick = () => insertLineAfter(lyricLines.length - 1);
+        appendBtn.innerHTML = `
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          Add line at end
+        `;
+        container.appendChild(appendBtn);
+      }
     }
 
-    function selectCue(idx, seekAudio = false) {
+    function selectCue(idx, seekAudio = false, shouldScroll = true) {
       activeLineIndex = idx;
       updateCueCounter();
+      updateLiveCuePanel();
+      syncActiveWaveformTick();
       document.querySelectorAll(".cue-card").forEach((c, i) => {
         c.classList.toggle("active", i === idx);
       });
 
       const el = document.getElementById(`cue-${idx}`);
-      if (el) {
+      if (el && shouldScroll) {
         el.scrollIntoView({ behavior: "smooth", block: "center" });
       }
 
       if (seekAudio && wavesurfer && lyricLines[idx]) {
         wavesurfer.setTime(Math.max(0, lyricLines[idx].time));
-      }
-    }
-
-    function highlightActiveCue(currentTime) {
-      if (lyricLines.length === 0) return;
-
-      let foundIdx = -1;
-      for (let i = 0; i < lyricLines.length; i++) {
-        if (lyricLines[i].time <= currentTime) {
-          foundIdx = i;
-        } else {
-          break;
-        }
-      }
-
-      if (foundIdx !== -1 && foundIdx !== activeLineIndex) {
-        activeLineIndex = foundIdx;
-        updateCueCounter();
-        document.querySelectorAll(".cue-card").forEach((c, i) => {
-          c.classList.toggle("active", i === foundIdx);
-        });
-
-        const activeCard = document.getElementById(`cue-${foundIdx}`);
-        if (activeCard) {
-          activeCard.scrollIntoView({ behavior: "smooth", block: "center" });
-        }
       }
     }
 
@@ -689,21 +1760,26 @@
         const tagEl = document.getElementById(`tag-${idx}`);
         if (tagEl) tagEl.innerText = formatLrcTag(line.time);
       });
+      renderWaveformCueTicks();
+      updateLiveCuePanel();
     }
 
     function skipSeconds(delta) {
-      if (!wavesurfer) return;
+      if (!wavesurfer || !isAudioReady) return;
       const dur = wavesurfer.getDuration() || 0;
       const target = Math.max(0, Math.min(dur, wavesurfer.getCurrentTime() + delta));
       wavesurfer.setTime(target);
+      document.getElementById("current-time-display").innerText = formatTime(target);
     }
 
-    function cyclePlaybackRate() {
-      playbackRateIdx = (playbackRateIdx + 1) % PLAYBACK_RATES.length;
-      const rate = PLAYBACK_RATES[playbackRateIdx];
-      document.getElementById("speed-btn").innerText = `${rate.toFixed(rate % 1 === 0 ? 1 : 2)}x`;
+    function setPlaybackSpeed(rate) {
+      currentPlaybackRate = rate === 2 ? 2 : 1;
+      const btn1 = document.getElementById("speed-1x-btn");
+      const btn2 = document.getElementById("speed-2x-btn");
+      if (btn1) btn1.classList.toggle("active", currentPlaybackRate === 1);
+      if (btn2) btn2.classList.toggle("active", currentPlaybackRate === 2);
       if (wavesurfer) {
-        wavesurfer.setPlaybackRate(rate);
+        wavesurfer.setPlaybackRate(currentPlaybackRate);
       }
     }
 
@@ -714,6 +1790,8 @@
       if (tagEl) {
         tagEl.innerText = formatLrcTag(lyricLines[idx].time);
       }
+      renderWaveformCueTicks();
+      if (idx === activeLineIndex) updateLiveCuePanel();
     }
 
     function stampCurrentTime(idx) {
@@ -724,11 +1802,14 @@
       if (tagEl) {
         tagEl.innerText = formatLrcTag(lyricLines[idx].time);
       }
+      renderWaveformCueTicks();
+      if (idx === activeLineIndex) updateLiveCuePanel();
     }
 
     function updateLineText(idx, newText) {
       if (lyricLines[idx]) {
         lyricLines[idx].text = newText;
+        if (idx === activeLineIndex) updateLiveCuePanel();
       }
     }
 
@@ -738,12 +1819,32 @@
       }
     }
 
+    function playFromActiveCue() {
+      if (!wavesurfer || !isAudioReady) return;
+      if (activeLineIndex < 0 || !lyricLines[activeLineIndex]) return;
+      const dur = wavesurfer.getDuration() || 0;
+      const target = Math.max(0, Math.min(dur || lyricLines[activeLineIndex].time, lyricLines[activeLineIndex].time));
+      wavesurfer.setTime(target);
+      document.getElementById("current-time-display").innerText = formatTime(target);
+      if (!wavesurfer.isPlaying()) {
+        wavesurfer.play();
+      }
+    }
+
     async function saveLrc() {
+      if (isBulkEditorOpen) {
+        applyBulkLyrics();
+      }
       if (!currentTrackBase || lyricLines.length === 0) return;
       const btn = document.getElementById("save-lrc-btn");
       btn.disabled = true;
 
-      // Reconstruct raw LRC string
+      // Ensure chronological ordering and keep UI synced with saved file order
+      const activeRef = activeLineIndex >= 0 ? lyricLines[activeLineIndex] : null;
+      lyricLines.sort((a, b) => a.time - b.time);
+      if (activeRef) activeLineIndex = lyricLines.indexOf(activeRef);
+      renderCues();
+      renderWaveformCueTicks();
       const raw = lyricLines.map(line => `${formatLrcTag(line.time)} ${line.text}`).join("\n");
 
       try {
@@ -768,6 +1869,7 @@
             }
             updateActiveSourceBadge(song);
           }
+          renderFilterChips();
           applyFiltersAndSort();
 
           setTimeout(() => {
@@ -790,36 +1892,42 @@
           return;
         }
 
-        // Ignore hotkeys when typing inside an input text element
-        if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") {
+        // Ignore hotkeys when typing inside any text input or textarea element
+        if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || e.target.tagName === "TEXTAREA") {
           return;
         }
 
         if (e.code === "Space") {
           e.preventDefault();
           togglePlayPause();
+        } else if (e.code === "KeyQ") {
+          e.preventDefault();
+          playFromActiveCue();
         } else if (e.code === "KeyB") {
           e.preventDefault();
           toggleSidebar();
+        } else if (e.code === "KeyE") {
+          e.preventDefault();
+          setLyricsMode(currentLyricsMode === "edit" ? "sync" : "edit");
         } else if (e.code === "KeyW" || e.code === "ArrowUp") {
           e.preventDefault();
-          if (activeLineIndex > 0) {
-            selectCue(activeLineIndex - 1, true);
-          }
+          stepCue(-1);
         } else if (e.code === "KeyS" || e.code === "ArrowDown") {
           e.preventDefault();
-          if (activeLineIndex < lyricLines.length - 1) {
-            selectCue(activeLineIndex + 1, true);
-          }
-        } else if (e.code === "KeyA") {
+          stepCue(1);
+        } else if (e.code === "KeyA" || e.code === "ArrowLeft") {
           e.preventDefault();
-          if (activeLineIndex !== -1) {
-            nudgeCue(activeLineIndex, e.shiftKey ? -0.2 : -0.05);
+          if (e.shiftKey) {
+            if (activeLineIndex !== -1) nudgeCue(activeLineIndex, -0.05);
+          } else {
+            skipSeconds(-5);
           }
-        } else if (e.code === "KeyD") {
+        } else if (e.code === "KeyD" || e.code === "ArrowRight") {
           e.preventDefault();
-          if (activeLineIndex !== -1) {
-            nudgeCue(activeLineIndex, e.shiftKey ? 0.2 : 0.05);
+          if (e.shiftKey) {
+            if (activeLineIndex !== -1) nudgeCue(activeLineIndex, 0.05);
+          } else {
+            skipSeconds(5);
           }
         } else if (e.code === "KeyR") {
           e.preventDefault();

@@ -333,3 +333,57 @@ def search_similar_in_db(title: str, artist: str) -> Optional[str]:
     except Exception as e:
         info(f"warning: error searching DB: {e}")
         return None
+
+
+def delete_from_lyrics_db(
+    title: Optional[str],
+    artist: Optional[str],
+    track_base: Optional[str] = None,
+) -> Dict[str, Any]:
+    """
+    Remove a specific track's canonical `.lyrics_db/` LRC file and its `.sources.json`
+    provenance entry so the pipeline treats it as brand-new on reprocessing.
+
+    Why:
+    Uses exact canonical key matching (case-insensitive) rather than loose substring search
+    so resetting one song can never delete homonymous or similarly titled tracks.
+    """
+    candidate_keys = set()
+    if title and artist:
+        candidate_keys.add(f"{sanitize_filename(f'{title} - {artist}')}.lrc".lower())
+    elif track_base:
+        candidate_keys.add(f"{sanitize_filename(track_base)}.lrc".lower())
+        if " - " in track_base:
+            parts = track_base.split(" - ", 1)
+            candidate_keys.add(
+                f"{sanitize_filename(f'{parts[1].strip()} - {parts[0].strip()}')}.lrc".lower()
+            )
+
+    removed_files = []
+    removed_keys = []
+
+    if os.path.isdir(LYRICS_DB_FOLDER) and candidate_keys:
+        for fname in list(os.listdir(LYRICS_DB_FOLDER)):
+            if fname.lower() in candidate_keys:
+                fpath = os.path.join(LYRICS_DB_FOLDER, fname)
+                if os.path.isfile(fpath):
+                    try:
+                        os.remove(fpath)
+                        removed_files.append(fpath)
+                        info(f"Removed DB entry: {fname}")
+                    except OSError as e:
+                        dbg(f"db_manager: failed removing {fpath}: {e}")
+
+    if candidate_keys:
+        index = _load_sources_index()
+        keys_to_pop = [k for k in index.keys() if k.lower() in candidate_keys]
+        if keys_to_pop:
+            for k in keys_to_pop:
+                index.pop(k, None)
+                removed_keys.append(k)
+            _save_sources_index(index)
+
+    return {
+        "removed_files": removed_files,
+        "removed_keys": removed_keys,
+    }

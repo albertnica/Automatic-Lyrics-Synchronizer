@@ -222,9 +222,14 @@ def split_capitalized_intralines(lrc_path: str, out_path: Optional[str] = None, 
     except Exception as e:
         mutils.dbg(f"lrc_postprocess: error writing {out_path}: {e}")
 
-def append_trailing_empty_line(lrc_path: str, extra_seconds: float = 20.0, out_path: Optional[str] = None):
+def append_trailing_empty_line(
+    lrc_path: str,
+    extra_seconds: float = 5.0,
+    out_path: Optional[str] = None,
+    max_timestamp: Optional[float] = None,
+):
     """
-    Append an empty timestamp line sufficiently after the last LRC timestamp.
+    Append an empty timestamp line cleanly after the final lyric line without exceeding audio duration.
     """
     entries = _parse_lrc(lrc_path)
     if not entries:
@@ -236,6 +241,9 @@ def append_trailing_empty_line(lrc_path: str, extra_seconds: float = 20.0, out_p
 
     last_start = max(s for s, _ in entries)
     new_ts = last_start + float(extra_seconds)
+    if max_timestamp is not None and max_timestamp > 0:
+        cap = max(last_start + 0.5, float(max_timestamp) - 0.25)
+        new_ts = min(new_ts, cap)
     new_line = f"[{_format_lrc_ts(new_ts)}]\n"
 
     if out_path is None:
