@@ -2040,3 +2040,110 @@ nav.nav-tabs {
   border-color: rgba(99, 102, 241, 0.55);
 }
 
+/* Sync Mode Checkboxes & Hover Info Popovers */
+.sync-mode-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.82rem;
+  color: #cbd5e1;
+  cursor: pointer;
+  user-select: none;
+  background: rgba(255, 255, 255, 0.03);
+  padding: 8px 11px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  transition: var(--transition);
+}
+
+.sync-mode-toggle:hover {
+  border-color: rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.sync-mode-toggle-accent {
+  color: #e2e8f0;
+  background: rgba(56, 189, 248, 0.06);
+  border-color: rgba(56, 189, 248, 0.25);
+}
+
+.sync-mode-toggle-accent:hover {
+  border-color: rgba(56, 189, 248, 0.45);
+  background: rgba(56, 189, 248, 0.1);
+}
+
+.info-tip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  color: var(--text-muted);
+  cursor: help;
+  outline: none;
+  transition: var(--transition);
+}
+
+.info-tip:hover,
+.info-tip:focus-visible {
+  color: #38bdf8;
+  background: rgba(56, 189, 248, 0.14);
+}
+
+.info-tip-popover {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  left: 50%;
+  transform: translateX(-50%) translateY(4px);
+  width: 280px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: rgba(11, 15, 26, 0.96);
+  border: 1px solid rgba(99, 102, 241, 0.42);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.04) inset;
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+  font-weight: 400;
+  line-height: 1.48;
+  text-align: left;
+  white-space: normal;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  z-index: 60;
+  transition: opacity 0.16s ease, transform 0.16s ease, visibility 0.16s ease;
+}
+
+.info-tip-popover::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  border: 6px solid transparent;
+  border-top-color: rgba(99, 102, 241, 0.45);
+}
+
+.info-tip-popover strong {
+  color: #e2e8f0;
+  font-weight: 600;
+}
+
+.info-tip-popover code {
+  font-family: var(--font-mono);
+  font-size: 0.71rem;
+  color: #38bdf8;
+  background: rgba(56, 189, 248, 0.1);
+  padding: 0 4px;
+  border-radius: 3px;
+}
+
+.info-tip:hover .info-tip-popover,
+.info-tip:focus-visible .info-tip-popover {
+  opacity: 1;
+  visibility: visible;
+  transform: translateX(-50%) translateY(0);
+}
+

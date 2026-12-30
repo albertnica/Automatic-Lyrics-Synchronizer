@@ -6,7 +6,7 @@
   <title>Automatic Lyrics Synchronizer - Studio</title>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
   <link rel="alternate icon" type="image/x-icon" href="/favicon.ico">
-  <link rel="stylesheet" href="/static/style.css?v=2.4">
+  <link rel="stylesheet" href="/static/style.css?v=2.13">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
@@ -198,13 +198,37 @@
         <button id="open-editor-btn" class="btn btn-secondary" onclick="window.location.href='/editor'" style="display: none;">
           Open in LRC Studio &rarr;
         </button>
-        <label style="display: inline-flex; align-items: center; gap: 8px; font-size: 0.82rem; color: #e2e8f0; cursor: pointer; user-select: none; background: rgba(56, 189, 248, 0.06); padding: 8px 12px; border-radius: var(--radius-sm); border: 1px solid rgba(56, 189, 248, 0.25);" title="Query LRCLIB, Musixmatch, and NetEase before .lyrics_db/ and upgrade cached LRCs if synced lyrics are found (manual editor saves stay protected).">
+        <label class="sync-mode-toggle sync-mode-toggle-accent">
           <input type="checkbox" id="refresh-providers-checkbox" checked onchange="localStorage.setItem('als_refresh_providers', String(this.checked))" style="cursor: pointer; accent-color: #38bdf8;">
-          <span><strong>Check LRCLIB / Musixmatch First</strong> (Upgrade DB)</span>
+          <span><strong>Check LRCLIB / Musixmatch First</strong></span>
+          <span
+            class="info-tip"
+            tabindex="0"
+            role="note"
+            aria-label="Check LRCLIB / Musixmatch First info"
+            onclick="event.preventDefault(); event.stopPropagation();"
+          >
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+            <span class="info-tip-popover">
+              Queries <strong>LRCLIB → Musixmatch → NetEase</strong> before <code>.lyrics_db/</code> and upgrades existing cached LRCs when newer synced lyrics are found. Manual editor saves remain protected; if nothing newer exists, your cached LRC is restored without re-running Whisper.
+            </span>
+          </span>
         </label>
-        <label style="display: inline-flex; align-items: center; gap: 8px; font-size: 0.82rem; color: #cbd5e1; cursor: pointer; user-select: none; background: rgba(255,255,255,0.03); padding: 8px 12px; border-radius: var(--radius-sm); border: 1px solid var(--border-subtle);">
+        <label class="sync-mode-toggle">
           <input type="checkbox" id="force-asr-checkbox" style="cursor: pointer; accent-color: var(--accent-primary);">
-          <span><strong>Force ASR Multi-Model Evaluation</strong> (Bypass Providers & DB)</span>
+          <span><strong>Force ASR Multi-Model Evaluation</strong></span>
+          <span
+            class="info-tip"
+            tabindex="0"
+            role="note"
+            aria-label="Force ASR Multi-Model Evaluation info"
+            onclick="event.preventDefault(); event.stopPropagation();"
+          >
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+            <span class="info-tip-popover">
+              Bypasses <code>.lyrics_db/</code> and pre-synced provider LRCs, fetching plain text only as reference so all active Whisper models run and compete on every track. Ideal for remixes or poorly timed provider LRCs.
+            </span>
+          </span>
         </label>
       </div>
 
